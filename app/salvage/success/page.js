@@ -267,7 +267,7 @@ export default function SalvageSuccessPage() {
       return;
     }
     // a 409 from the poll's own re-ask would loop; only the first fetch hands over to polling
-    if (!fromPoll && shouldPoll({ httpStatus: res.status })) return pollForResult();
+    if (!fromPoll && shouldPoll({ httpStatus: res.status, body: data })) return pollForResult();   // batch 260 1: a refunded 409 → failWith
     if (!res.ok) return failWith(data, `Assessment failed (${res.status})`);
     try { showReport(data); } catch (e) { failWith(null, e.message); }
   };

@@ -70,7 +70,7 @@ ok('status route: one row read, ownership checked before any reply, no Stripe, n
 ok('status route: no caching', route.includes("'Cache-Control': 'no-store'") && route.includes("export const dynamic = 'force-dynamic'"));
 const page = readFileSync('app/salvage/success/page.js', 'utf8');
 ok('page: one showReport for the direct reply and the poll', (page.match(/showReport\(/g) || []).length === 2 && page.includes('const showReport = (data) =>') && page.includes('if (next === \'show\') return showReport(reply);'));
-ok('page: a dropped fetch and a 409 hand over to polling; the poll\'s own re-ask never loops', page.includes('if (shouldPoll({ networkError: true })) return pollForResult();') && page.includes('if (!fromPoll && shouldPoll({ httpStatus: res.status })) return pollForResult();'));
+ok('page: a dropped fetch and a 409 hand over to polling; the poll\'s own re-ask never loops', page.includes('if (shouldPoll({ networkError: true })) return pollForResult();') && page.includes('if (!fromPoll && shouldPoll({ httpStatus: res.status, body: data })) return pollForResult();'));
 ok('page: imports only the browser-safe half (lib/assessPoll.mjs)', page.includes("from '@/lib/assessPoll.mjs'") && !page.includes('assessStatus'));
 ok('page: the loading text is unchanged', page.includes('This usually takes 2 to 4 minutes'));
 
