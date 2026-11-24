@@ -214,3 +214,16 @@ test('7b. "ODOMETER NOT WORKING, 1 KEY" against a 95,139 listing: no notes-milea
   assert.deepEqual(MC.notesMileageCheck(['ODOMETER NOT WORKING, 1 KEY', 'MILES NOT WARRANTED, 2 KEYS'], { listing: 95139, source: 'box' }), []);
   assert.equal(MC.notesMileageCheck(['ODOMETER READING 20735'], { listing: 95139, source: 'box' }).length, 1, 'LC72NZV still caught');
 });
+
+// ── 8. a per-view panel written with extra words keeps its vote ──
+const { resolvePanelToken, PANEL } = await import('@/lib/panelEnum.mjs');
+test('8. per-view parse takes the resolved leading identifier (one resolver, shared with the parts table)', () => {
+  for (const [raw, id] of [['FRONT_BUMPER (lower)', 'FRONT_BUMPER'], ['HEADLAMP - offside', 'HEADLAMP'], ['BONNET', 'BONNET'], ['FRONT_WING: crumpled', 'FRONT_WING']])
+    assert.equal(resolvePanelToken(raw).panelId, id, raw);
+  assert.equal(resolvePanelToken('front bumper').panelId, null, 'not an identifier → stays the unknown-OTHER path');
+  assert.equal(resolvePanelToken('OTHER (door handle)').panelId, PANEL.OTHER);
+  const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
+  assert.ok(route.includes('if (_tok.panelId && knownIds.has(_tok.panelId)) {\n          return { ...cp, panelId: _tok.panelId, partName: PANEL_DISPLAY[_tok.panelId] };'));
+  assert.ok(!route.includes('if (knownIds.has(rawId)) {'));
+  assert.ok(route.indexOf('const _tok = resolvePanelToken(rawId);') < route.indexOf('if (_tok.panelId && knownIds.has(_tok.panelId)) {'));
+});

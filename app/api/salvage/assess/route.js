@@ -2287,8 +2287,10 @@ async function runPerViewAssess(image, idx, onExhaust) {
           }
           return { ...cp, panelId: PANEL.OTHER, partName: PANEL_DISPLAY[PANEL.OTHER], ...(_tok.freeName ? { _freeName: _tok.freeName } : {}) };
         }
-        if (knownIds.has(rawId)) {
-          return { ...cp, panelId: rawId, partName: PANEL_DISPLAY[rawId] };
+        // batch 260 8: the RESOLVED leading identifier (the same resolver the Call 1 parts table uses), so "FRONT_BUMPER (lower)" or
+        // "HEADLAMP - offside" is that panel's vote, not an unknown OTHER.
+        if (_tok.panelId && knownIds.has(_tok.panelId)) {
+          return { ...cp, panelId: _tok.panelId, partName: PANEL_DISPLAY[_tok.panelId] };
         }
         console.warn(`[PER-VIEW][${idx}] unknown panel ID "${rawId}" — routed to OTHER`);
         // batch 171 P1: the model's own word is the only name this part has — keep it (_freeName) for the buyer.
