@@ -45,7 +45,7 @@ import { askPanels, applyConfirmations, notesPanels, isCountPanel, COUNT_PANELS,
 import { askOdometer, needsOdometerConfirm, odometerConfirmOutcome } from '@/lib/odometerConfirm.mjs';   // batch 254 item 3
 import { scrubSideWords } from '@/lib/sideScrub.mjs';
 import { normaliseLot } from '@/lib/normaliseLot';
-import { PANEL, PANEL_DISPLAY, PANEL_BEHAVIOUR, PANEL_CLASS, EV_PANEL_RESOLVED_CLASS, isBevLot, resolvePanelToken } from '@/lib/panelEnum.mjs';
+import { PANEL, PANEL_DISPLAY, PANEL_BEHAVIOUR, PANEL_CLASS, EV_PANEL_RESOLVED_CLASS, isBevLot, resolvePanelToken, SRS_ROW_PANEL_ID, SRS_ROW_NAME } from '@/lib/panelEnum.mjs';
 import { derivePriceBand, PANEL_PRICE_TABLE } from '@/lib/priceBand.mjs';
 import { computeLabour, isBodyPanel, applyGradeOwnsAction, promoteFlaggedQuarter, srsDeploymentNote, SRS_FLOOR_GBP, STRUCT_FLOOR_GBP, STRUCT_FLOOR_NOTE, SEVERE_OVERRIDE_THRESHOLD, LABOUR_BASIS_CURRENT } from '@/lib/labour.mjs';
 import { applyFogBumperRule, completenessFlagsFor, frontImpactIsOneCorner } from '@/lib/partsCompleteness.mjs';
@@ -5765,8 +5765,8 @@ async function _runAssessmentBody({ images, vd, market, roiTier }) {
       const srsStripped = stripModelAirbagRows();
       console.log(`[SRS_STRIP] removed ${srsStripped} model airbag row(s) from repair total`);
       gatedParts.push({
-        panelId: 'SRS_AIRBAG', // injection-only sentinel, distinct from PANEL.OTHER
-        name:    'SRS airbag kit (deployed)',
+        panelId: SRS_ROW_PANEL_ID, // injection-only sentinel, distinct from PANEL.OTHER
+        name:    SRS_ROW_NAME,      // batch 259 1: one owner (lib/panelEnum.mjs)
         action:  'replace',
         oem:     null,
         used:    SRS_FLOOR_GBP,
