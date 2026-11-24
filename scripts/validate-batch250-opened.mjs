@@ -1,7 +1,7 @@
 // batch 250 ruling 2 (Vincent, 18 Nov) — the "shown open" question: a Fable notes-confirm question, fired ONLY on an
 // "unable to open bonnet / boot" note, fail closed. Its answer reaches only that note's wording:
 //   shown open → 'The auction notes say: "UNABLE TO OPEN BONNET". A listing photo shows the bonnet open, so this note may be out of date.'
-//   otherwise  → batch 259 2: "Copart could not open the <target>, so nothing under it has been seen." (was "Not costed").
+//   otherwise  → batch 259 2: "The <target> could not be opened, so nothing under it has been seen." (was "Not costed").
 // £0: global fetch is stubbed. The five known cases are the batch 249 Part C recordings (run 1; run 2 gave the same verdicts),
 // replayed from their reply texts — truth checked by eye on the photos.
 //   node --loader ./scripts/lib/alias-loader.mjs scripts/validate-batch250-opened.mjs
@@ -70,7 +70,7 @@ test('the wording: shown open → Vincent\'s line; not shown → the batch 259 2
   const read = { lines: [{ line: 'UNABLE TO OPEN BONNET', kind: 'concern', panels: [] }, { line: 'UNABLE TO OPEN THE BOOT', kind: 'concern', panels: [] }] };
   const lines = notesConcernLines(read, 'box', new Map(), new Set(), new Set(['bonnet']));
   assert.equal(lines[0], 'The auction notes say: "UNABLE TO OPEN BONNET". A listing photo shows the bonnet open, so this note may be out of date.');
-  assert.equal(lines[1], 'The auction notes say: "UNABLE TO OPEN THE BOOT". Copart could not open the boot, so nothing under it has been seen.');
+  assert.equal(lines[1], 'The auction notes say: "UNABLE TO OPEN THE BOOT". The boot could not be opened, so nothing under it has been seen.');
   const out = { 'Red Flags': '', 'WhatsApp Inspection Checklist': '' };
   stampCopartNotes(out, { additionalNotes: 'UNABLE TO OPEN BONNET' }, { notesRead: { lines: [read.lines[0]] }, openedPanels: new Set() });
   assert.ok(!/may be out of date/.test(out['Red Flags']), 'nothing shown open → no "out of date" line');

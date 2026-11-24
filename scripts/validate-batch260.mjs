@@ -250,3 +250,13 @@ test('10. the lost-flip reply and the status poll read the same words and flags 
     assert.ok(!/RUN_DIED_REFUNDED_MESSAGE|RUN_DIED_FREE_MESSAGE|runDiedRefundFailedMessage/.test(src), `${f} holds no copy of the messages`);
   }
 });
+
+// ── 11 / 12. the bonnet wording rulings ──
+test('11. "The <target> could not be opened, so nothing under it has been seen." — on any notes source', () => {
+  const none = new Map();
+  assert.equal(CN.notesNotOpenedText('UNABLE TO OPEN BONNET', 'box', 'bonnet', none),
+    'The auction notes say: "UNABLE TO OPEN BONNET". The bonnet could not be opened, so nothing under it has been seen.');
+  assert.equal(CN.notesNotOpenedText('TAILGATE WONT OPEN', 'paste', 'boot', none),
+    'Copart\'s notes say: "TAILGATE WONT OPEN". The boot could not be opened, so nothing under it has been seen.');
+  assert.ok(!readFileSync('lib/copartNotes.mjs', 'utf8').includes('Copart could not open'));
+});
