@@ -2,6 +2,7 @@
 // inputs only.
 //   1. the note's AIRBAG panel counts the charged SRS row (lib/copartNotes.mjs NOTE_PANEL_CHARGED_AS, the one mapping).
 //   2. an "unable to open" note no photo shows open → "Copart could not open the <target>…" (+ "itself is costed above" if charged).
+//   3. the mileage slot label is "Mileage" on every branch.
 //   node --loader ./scripts/lib/alias-loader.mjs scripts/validate-batch259.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -74,4 +75,23 @@ test('2d. one text on Red Flags (screen + PDF read it) and the checklist', () =>
   assert.ok(out['Red Flags'].split('\n').includes(`- ${L}`), out['Red Flags']);
   assert.ok(out['WhatsApp Inspection Checklist'].split('\n').includes(`1. ${L}`), out['WhatsApp Inspection Checklist']);
   assert.ok(!/Not costed/.test(out['Red Flags']));
+});
+
+// ── 3. the mileage slot is labelled "Mileage" on every branch ──
+const { buildMileageCorroborationSlot } = await import('@/lib/mileageCorroboration.mjs');
+test('3. label "Mileage" on every branch; verdicts and detail unchanged', () => {
+  const cases = [
+    [{ photoMileageFlag: 'Dash 40,000 vs listing 4,000' }, 4000, 'copart_listed', 'discrepancy', 'Dash 40,000 vs listing 4,000'],
+    [{ _notesMileage: [{ reason: 'The notes give 20,735 miles.' }] }, 524, 'copart_listed', 'unconfirmed', 'The notes give 20,735 miles.'],
+    [{}, 30000, 'age_estimate', 'unconfirmed', '30,000 miles — ESTIMATED from vehicle age only; no listing, photo or DVSA mileage was available'],
+    [{ _mileageSourceCount: 2 }, 30000, 'copart_listed', 'confirmed', '30,000 miles from the Copart listing field — cross-checked against 1 other source with no discrepancy'],
+    [{ _mileageSourceCount: 1, _noMotUnder3: true, _photoOdometerAgrees: true }, 524, 'copart_listed', 'unconfirmed',
+      '524 miles — the listing and the dashboard photo agree; no MOT record exists yet (car under 3 years), so nothing independent corroborates it.'],
+    [{ _mileageSourceCount: 1 }, 524, 'copart_listed', 'unconfirmed', '524 miles from the Copart listing field — this is the only mileage source available for this lot; nothing independent corroborates it'],
+  ];
+  for (const [vd, m, src, verdict, detail] of cases) {
+    const s = buildMileageCorroborationSlot(vd, m, src);
+    assert.equal(s.label, 'Mileage'); assert.equal(s.verdict, verdict); assert.equal(s.detail, detail);
+  }
+  assert.ok(!readFileSync('lib/mileageCorroboration.mjs', 'utf8').includes("label: 'Mileage corroborated"));
 });
