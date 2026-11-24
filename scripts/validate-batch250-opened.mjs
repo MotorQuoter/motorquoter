@@ -62,7 +62,7 @@ test('the route: fired only on an openNoteTarget() note, after the count questio
   const src = readFileSync('app/api/salvage/assess/route.js', 'utf8');
   assert.ok(src.includes('const notesOpenedPromise = notesCountAskPromise.then(() => Promise.all('));
   assert.ok(src.includes('[...new Set(copartNotes(enrichedVd).lines.map(openNoteTarget).filter(Boolean))].map(t => askOpened(images, t, { retry: with529Retry }))'));
-  assert.ok(src.includes('openedPanels: new Set((await notesOpenedPromise).filter(o => o.open).map(o => o.target)) });'));
+  assert.ok(src.includes('const _opened = await notesOpenedPromise;') && src.includes('openedPanels: new Set(_opened.filter(o => o.open).map(o => o.target)) });'));   // batch 259 5
   assert.equal(src.split('notesOpenedPromise').length - 1, 2, 'declared once, read once (the stamp)');
 });
 

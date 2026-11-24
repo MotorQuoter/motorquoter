@@ -7029,10 +7029,13 @@ async function _runAssessmentBody({ images, vd, market, roiTier }) {
       // Part 12: counted by lib/notesConfirm.mjs chargedCounts — the confirm step's own rule, so a headlamp the engine
       // inserted (no panelId) is counted on the line as it is in the money.
       const _chargedCounts = chargedCounts(assessment._reconciledParts, isChargedRow);
+      // batch 259 5: the Fable opened-question's answer per target is STORED (it was only in the Vercel log). No buyer surface reads it.
+      const _opened = await notesOpenedPromise;
+      assessment._notesOpened = _opened.map(o => ({ target: o.target, answer: o.verdict, photo: o.photo, shows: o.shows }));
       const _notes = stampCopartNotes(assessment, enrichedVd, { catABStopLine: _catAB ? CAT_AB_STOP[_catAB] : null,
         notesRead: _notesRead, chargedCounts: _chargedCounts, countPanels: COUNT_PANELS,
         notesMileage: enrichedVd._notesMileage || [],   // batch 248 B2
-        openedPanels: new Set((await notesOpenedPromise).filter(o => o.open).map(o => o.target)) });   // batch 249 C
+        openedPanels: new Set(_opened.filter(o => o.open).map(o => o.target)) });   // batch 249 C
       // batch 250 (ruling 2): openedPanels comes from the Fable notes-confirm "opened" question (lib/notesConfirm.mjs askOpened,
       // fired above only on an "unable to open bonnet/boot" note, fail closed). The Haiku check (248 C2) and the frame-zone
       // `opened` field (248 B1b) are not used.

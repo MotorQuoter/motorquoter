@@ -4,6 +4,7 @@
 //   2. an "unable to open" note no photo shows open → "Copart could not open the <target>…" (+ "itself is costed above" if charged).
 //   3. the mileage slot label is "Mileage" on every branch.
 //   4. a beam that reaches the flags through the not-visible floor reads BEAM_NOT_SEEN_REASON (flag, checklist, card).
+//   5. the Fable notes-opened answer is stored on the row (_notesOpened); nothing buyer-facing reads it.
 //   node --loader ./scripts/lib/alias-loader.mjs scripts/validate-batch259.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -112,4 +113,13 @@ test('4. beam via the not-visible floor → BEAM_NOT_SEEN_REASON on the flag, ch
   assert.ok(cl.split('\n').includes('3. Show Slam panel close-up — not clear from the listing photographs; condition unconfirmed.'), cl);
   const card = buildDamageCards({ gatedParts: [], flaggedParts: [beam] }).find(c => c.part === 'Bumper reinforcement');
   assert.equal(card?.note, BEAM_NOT_SEEN_REASON);
+});
+
+// ── 5. the opened answer is stored ──
+test('5. route stores _notesOpened [{target, answer, photo, shows}] from the same answers that feed openedPanels', () => {
+  const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
+  assert.ok(route.includes('assessment._notesOpened = _opened.map(o => ({ target: o.target, answer: o.verdict, photo: o.photo, shows: o.shows }));'));
+  assert.ok(route.includes('openedPanels: new Set(_opened.filter(o => o.open).map(o => o.target)) });'));
+  assert.equal((route.match(/await notesOpenedPromise/g) || []).length, 1, 'awaited once');
+  for (const f of ['app/salvage/success/page.js', 'app/api/salvage/pdf/route.js']) assert.ok(!readFileSync(f, 'utf8').includes('_notesOpened'), `${f}: not buyer-facing`);
 });
