@@ -3509,9 +3509,13 @@ export async function GET(request) {
     }
 
     if (promoToken) {
+      // batch 260 5: the promo run-start stamp is written IN the claim (same update), so no moment exists where a 'processing'
+      // promo row carries an earlier run's _runProgress.startedAt (isRunDead would call a live run dead). The claim's
+      // vehicle_details are the row's own (read by tokenCheck above), dead-run markers cleared (batch 260 3).
+      const _promoVd = { ...clearRunMarkers(tokenCheck.vehicle_details), _runProgress: runStartStamp(_sha) };
       const { data: claimed } = await supabase
         .from('salvage_sessions')
-        .update({ status: 'processing' })
+        .update({ status: 'processing', vehicle_details: _promoVd })
         .eq('id', salvageId)
         .in('status', ['promo_redeemed', 'pending'])
         .select('id');
@@ -3640,15 +3644,12 @@ export async function GET(request) {
     }
 
     // batch 252 A3: the run-start stamp. Paid: written in the SAME update that claims 'processing', so a paid processing row
-    // always carries its start (the dead-run window counts from it). Promo: the claim happened above, so the stamp is a
-    // separate write; if it fails the row falls back to created_at (wider window). A stamp write never fails the run.
+    // always carries its start (the dead-run window counts from it). batch 260 5: promo too — its claim above wrote the stamp in
+    // the same update, so `session` (read after that claim) already carries it and nothing is written here.
     // batch 260 3: the new run's vehicle_details carry no dead-run marker from an earlier attempt (clearRunMarkers, the one owner).
-    session.vehicle_details = { ...clearRunMarkers(session.vehicle_details), _runProgress: runStartStamp(_sha) };
-    if (promoToken) {
-      const { error: stampErr } = await supabase.from('salvage_sessions').update({ vehicle_details: session.vehicle_details })
-        .eq('id', salvageId).eq('status', 'processing');
-      if (stampErr) console.error(`[RUN PROGRESS] start stamp write failed salvageId=${salvageId} error=${JSON.stringify(stampErr)} — dead-run window falls back to created_at`);
-    }
+    session.vehicle_details = promoToken
+      ? clearRunMarkers(session.vehicle_details)
+      : { ...clearRunMarkers(session.vehicle_details), _runProgress: runStartStamp(_sha) };
     if (!promoToken) {
       const sessionUpdate = { status: 'processing', vehicle_details: session.vehicle_details };
       if (stripeSessionId) sessionUpdate.stripe_session_id = stripeSessionId;

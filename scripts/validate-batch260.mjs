@@ -136,7 +136,7 @@ test('3b. statusReply judges processing before any marker, even if one were stil
 
 test('3c. route: the run-start vehicle_details go through clearRunMarkers', () => {
   const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
-  assert.ok(route.includes('session.vehicle_details = { ...clearRunMarkers(session.vehicle_details), _runProgress: runStartStamp(_sha) };'));
+  assert.ok(route.includes(': { ...clearRunMarkers(session.vehicle_details), _runProgress: runStartStamp(_sha) };') && route.includes('? clearRunMarkers(session.vehicle_details)'));
 });
 
 // ── 4. every failed dead-run refund reaches ops ──
@@ -155,4 +155,28 @@ test('4. two customers whose refund fails in the same hour both page (the 60-min
   assert.deepEqual(sent.map(s => s.kind), ['run-died-refund-failed:sal-A', 'run-died-refund-failed:sal-B']);
   assert.ok(sent[1].body.includes('salvage sal-B') && sent[1].body.includes('pi_sal-B'));
   assert.equal(LC.refundFailedAlertKind('x'), 'run-died-refund-failed:x');
+});
+
+// ── 5. the promo start stamp is written in the claim ──
+test('5a. a promo re-run carrying an old start stamp: the claim writes the new stamp in the same update, so the row is never judged dead', () => {
+  const old = { status: 'promo_redeemed', assessment: null, created_at: ago(5000),
+    vehicle_details: { promoToken: 't', _runProgress: { startedAt: ago(4000), phase: 'saved' }, _runDied: { kind: 'promo' } } };
+  // before: the claim flipped status only — the very next read saw 'processing' + a 4000 s-old stamp → dead.
+  const before = { ...old, status: 'processing' };
+  assert.equal(LC.isRunDead(before, NOW), true, 'the defect, reproduced on the old claim shape');
+  // after: the route's promo claim = update({ status: 'processing', vehicle_details: { ...clearRunMarkers(vd), _runProgress: runStartStamp(sha) } })
+  const after = { ...old, status: 'processing', vehicle_details: { ...LC.clearRunMarkers(old.vehicle_details), _runProgress: LC.runStartStamp('sha', NOW) } };
+  assert.equal(LC.isRunDead(after, NOW), false);
+  assert.deepEqual(statusReply(after, NOW).body, { status: 'processing', phase: 'start' });
+  assert.ok(!('_runDied' in after.vehicle_details));
+  assert.equal(after.vehicle_details.promoToken, 't', 'the token the assess GET binds is kept');
+});
+
+test('5b. route: the promo claim carries the stamp; no separate promo stamp write remains', () => {
+  const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
+  assert.ok(route.includes('const _promoVd = { ...clearRunMarkers(tokenCheck.vehicle_details), _runProgress: runStartStamp(_sha) };'));
+  assert.ok(route.includes(".update({ status: 'processing', vehicle_details: _promoVd })\n        .eq('id', salvageId)\n        .in('status', ['promo_redeemed', 'pending'])"));
+  assert.ok(!route.includes('start stamp write failed'));
+  assert.ok(!route.includes(".update({ status: 'processing' })"), 'no promo claim without its stamp');
+  assert.ok(route.indexOf('const { data: tokenCheck }') < route.indexOf('const _promoVd ='));
 });
