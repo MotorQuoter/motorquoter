@@ -260,3 +260,15 @@ test('11. "The <target> could not be opened, so nothing under it has been seen."
     'Copart\'s notes say: "TAILGATE WONT OPEN". The boot could not be opened, so nothing under it has been seen.');
   assert.ok(!readFileSync('lib/copartNotes.mjs', 'utf8').includes('Copart could not open'));
 });
+
+test('12. the charged tail is " The <target> itself is costed in the repair breakdown." — the same text on Red Flags and the checklist', () => {
+  const ledger = [{ panelId: 'BONNET', name: 'Bonnet', action: 'replace', oem: 300, used: 165, _tableMandated: true }];
+  const L = 'The auction notes say: "UNABLE TO OPEN BONNET". The bonnet could not be opened, so nothing under it has been seen. The bonnet itself is costed in the repair breakdown.';
+  assert.equal(CN.notesNotOpenedText('UNABLE TO OPEN BONNET', 'box', 'bonnet', NC.chargedCounts(ledger, isChargedRow)), L);
+  const out = { 'Red Flags': '', 'WhatsApp Inspection Checklist': '' };
+  CN.stampCopartNotes(out, { additionalNotes: 'UNABLE TO OPEN BONNET' }, { notesRead: { lines: [{ line: 'UNABLE TO OPEN BONNET', kind: 'concern', panels: [] }] },
+    chargedCounts: NC.chargedCounts(ledger, isChargedRow), countPanels: NC.COUNT_PANELS, openedPanels: new Set() });
+  assert.ok(out['Red Flags'].split('\n').includes(`- ${L}`));
+  assert.ok(out['WhatsApp Inspection Checklist'].split('\n').includes(`1. ${L}`));
+  assert.ok(!readFileSync('lib/copartNotes.mjs', 'utf8').includes('costed above'));
+});
