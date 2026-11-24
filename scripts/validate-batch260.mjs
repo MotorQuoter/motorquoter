@@ -180,3 +180,23 @@ test('5b. route: the promo claim carries the stamp; no separate promo stamp writ
   assert.ok(!route.includes(".update({ status: 'processing' })"), 'no promo claim without its stamp');
   assert.ok(route.indexOf('const { data: tokenCheck }') < route.indexOf('const _promoVd ='));
 });
+
+// ── 6. the open-negation must govern the panel word in its clause ──
+const CN = await import('@/lib/copartNotes.mjs');
+const NC = await import('@/lib/notesConfirm.mjs');
+const { isChargedRow } = await import('@/lib/ledgerEdits.mjs');
+test('6a. the brief\'s lines', () => {
+  assert.equal(CN.openNoteTarget('DRIVERS DOOR WILL NOT OPEN, BONNET DAMAGED'), null);
+  assert.equal(CN.openNoteTarget('UNABLE TO OPEN BONNET'), 'bonnet');
+  assert.equal(CN.openNoteTarget('BONNET WILL NOT OPEN'), 'bonnet');
+  assert.equal(CN.openNoteTarget('BOOT CANNOT BE OPENED'), 'boot');
+  assert.equal(CN.openNoteTarget('UNABLE TO OPEN BOOT, BONNET DAMAGED'), 'boot');
+  assert.equal(CN.openNoteTarget('UNABLE TO OPEN BONNET DUE TO DAMAGE, CANNOT GET POWER'), 'bonnet');
+  for (const l of ['DOOR WILL NOT OPEN', 'BOOT DAMAGED', 'BONNET CREASED', 'UNABLE TO START', 'BONNET DAMAGED; DOOR CANNOT BE OPENED']) assert.equal(CN.openNoteTarget(l), null, l);
+});
+test('6b. "DRIVERS DOOR WILL NOT OPEN, BONNET DAMAGED" keeps its normal concern line with the costed bonnet named', () => {
+  const ledger = [{ panelId: 'BONNET', name: 'Bonnet', action: 'replace', oem: 300, used: 165, _tableMandated: true }];
+  const [line] = CN.notesConcernLines({ lines: [{ line: 'DRIVERS DOOR WILL NOT OPEN, BONNET DAMAGED', kind: 'concern', panels: ['BONNET'] }] },
+    'box', NC.chargedCounts(ledger, isChargedRow), NC.COUNT_PANELS, new Set(['bonnet']));
+  assert.equal(line, 'The auction notes say: "DRIVERS DOOR WILL NOT OPEN, BONNET DAMAGED". Auction notes can understate the problem — check before bidding. Costed in the repair breakdown: bonnet.');
+});
