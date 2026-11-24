@@ -23,3 +23,87 @@ test('1. 409 split: "in progress" polls; a refunded 409 goes straight to the ref
   assert.ok(page.includes("if (!res.ok) return failWith(data, `Assessment failed (${res.status})`);"));
   assert.ok(page.includes("setRefunded(data?.refunded === true || data?.refundStatus === 'refunded');"));
 });
+
+// ── 2. the settle lock: refund and report can never both happen ──
+const LC = await import('@/lib/runLifecycle.mjs');
+const { statusReply } = await import('@/lib/assessStatus.mjs');
+const NOW = Date.parse('2026-11-24T18:00:00Z');
+const ago = (s) => new Date(NOW - s * 1000).toISOString();
+const quiet = () => {};
+// A fake row + the route's two effects, with the route's own filters: claim only 'processing' rows with no report; mark only the
+// row this settle locked (status 'failed' + its own token). `onRefund` runs INSIDE the Stripe refund call (the race window).
+function world(row, { onRefund = null, createThrows = false } = {}) {
+  const log = { refunds: 0 };
+  const stripe = { refunds: {
+    list: async () => ({ data: [] }),
+    create: async (p) => { log.refunds++; if (onRefund) await onRefund(row); if (createThrows) throw new Error('stripe down'); return { id: 're_1', ...p }; },
+  } };
+  const claimDead = async (next, patch = {}) => {
+    if (row.status !== 'processing' || row.assessment != null) return false;
+    row.status = next; row.vehicle_details = { ...row.vehicle_details, ...patch }; return true;
+  };
+  const markRow = async (fields, token) => {
+    if (row.status !== 'failed' || row.vehicle_details?._settling?.token !== token) throw new Error('settle lock no longer held');
+    const m = { ...row.vehicle_details, ...fields }; for (const k of Object.keys(m)) if (m[k] === null) delete m[k]; row.vehicle_details = m;
+  };
+  return { stripe, claimDead, markRow, reread: async () => row, alert: async () => {}, log };
+}
+// The run path's two refusals, as the route orders them: a 'processing' row → 409 / settle; a held settle lock → 409.
+const runPathRefuses = (row, now) => row.status === 'processing' || (!row.assessment && LC.isSettling(row, now));
+const deadPaid = () => ({ status: 'processing', assessment: null, created_at: ago(2000), rerun_count: 0, prior_assessment: null,
+  vehicle_details: { _runProgress: { startedAt: ago(901), phase: 'call1' } } });
+const settle = (row, w, extra = {}) => LC.settleDeadRun({ row, promo: false, salvageId: 's1', paymentIntentId: 'pi_1', chargeAmount: 1499,
+  stripe: w.stripe, claimDead: w.claimDead, markRow: w.markRow, reread: w.reread, alert: w.alert, log: quiet, now: NOW, token: 'tok-A', ...extra });
+
+test('2a. the lock is written IN the flip; while the refund is in flight a second request is refused and the poll keeps waiting', async () => {
+  const seen = [];
+  const row = deadPaid();
+  const w = world(row, { onRefund: (r) => { seen.push({ status: r.status, settling: LC.isSettling(r, NOW), refused: runPathRefuses(r, NOW), poll: statusReply(r, NOW).body }); } });
+  const out = await settle(row, w);
+  assert.deepEqual(seen, [{ status: 'failed', settling: true, refused: true, poll: { status: 'processing', phase: 'settling' } }]);
+  assert.equal(out.body.refundStatus, 'refunded');
+  assert.equal(row.vehicle_details._settling, undefined, 'released by the final mark');
+  assert.equal(row.vehicle_details._refunded.status, 'refunded');
+  assert.equal(runPathRefuses(row, NOW), false, 'after release the run path goes on to the batch 140 Stripe check (which refuses a refunded charge)');
+});
+
+test('2b. a newer run in the window can never be overwritten by the settle mark (and no run can start in that window at all)', async () => {
+  const row = deadPaid();
+  // Simulate the forbidden interleaving by hand: something rewrites the row mid-refund (a newer run's claim). The mark must miss.
+  const w = world(row, { onRefund: (r) => { r.status = 'processing'; r.vehicle_details = { _runProgress: { startedAt: new Date(NOW).toISOString(), phase: 'start' } }; } });
+  await settle(row, w);
+  assert.deepEqual(row.vehicle_details, { _runProgress: { startedAt: new Date(NOW).toISOString(), phase: 'start' } }, 'the newer run\'s row is untouched');
+  assert.equal(row.status, 'processing');
+});
+
+test('2c. a lost flip does nothing; a promo or delivered re-run writes its marker in the flip (no later write)', async () => {
+  const row = deadPaid(); row.status = 'failed'; row.vehicle_details._settling = { at: new Date(NOW).toISOString(), token: 'tok-other' };
+  const w = world(row);
+  const out = await settle(row, w);
+  assert.equal(w.log.refunds, 0); assert.equal(out.http, 409);
+  const pr = { ...deadPaid(), vehicle_details: { promoToken: 't', _runProgress: { startedAt: ago(1000), phase: 'per-view' } } };
+  const wp = world(pr); let marks = 0; const markRow = async () => { marks++; };
+  await LC.settleDeadRun({ row: pr, promo: true, salvageId: 's2', claimDead: wp.claimDead, markRow, reread: wp.reread, log: quiet, now: NOW });
+  assert.equal(pr.status, 'promo_redeemed'); assert.equal(pr.vehicle_details._runDied.kind, 'promo'); assert.equal(marks, 0);
+  const rr = { ...deadPaid(), rerun_count: 1 }; const wr = world(rr);
+  await LC.settleDeadRun({ row: rr, promo: false, salvageId: 's3', paymentIntentId: 'pi_3', chargeAmount: 1499, stripe: wr.stripe, claimDead: wr.claimDead, markRow, reread: wr.reread, log: quiet, now: NOW });
+  assert.equal(rr.vehicle_details._runDied.kind, 'rerun'); assert.equal(wr.log.refunds, 0); assert.equal(marks, 0);
+});
+
+test('2d. a failed refund also releases the lock (the row may run again); an orphaned lock expires after SETTLE_LOCK_SECS', async () => {
+  const row = deadPaid(); const w = world(row, { createThrows: true });
+  const out = await settle(row, w);
+  assert.equal(out.body.refundStatus, 'refund_failed'); assert.equal(row.vehicle_details._settling, undefined);
+  assert.equal(LC.SETTLE_LOCK_SECS, LC.STALE_RUN_SECS);
+  const orphan = { status: 'failed', assessment: null, vehicle_details: { _settling: { at: ago(LC.SETTLE_LOCK_SECS + 1), token: 'x' } } };
+  assert.equal(LC.isSettling(orphan, NOW), false);
+  assert.equal(LC.isSettling({ ...orphan, vehicle_details: { _settling: { at: ago(LC.SETTLE_LOCK_SECS - 1), token: 'x' } } }, NOW), true);
+});
+
+test('2e. route: the flip writes its patch in the same update; the mark is filtered on status failed + the lock token; the run path refuses a held lock before the batch 140 check', () => {
+  const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
+  assert.ok(route.includes(".update({ status: next, vehicle_details: { ...(row.vehicle_details || {}), ...patch } })\n          .eq('id', salvageId).eq('status', 'processing').is('assessment', null).select('id');"));
+  assert.ok(route.includes(".eq('id', salvageId).eq('status', 'failed').eq('vehicle_details->_settling->>token', String(token)).select('id');"));
+  const g = route.indexOf('if (!check?.assessment && isSettling(check)) {');
+  assert.ok(g > route.indexOf('if (isRunDead(check)) {') && g < route.indexOf('const refundCheck = await chargeRefunded('));
+});

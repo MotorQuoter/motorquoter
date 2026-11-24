@@ -109,8 +109,11 @@ function harness(row, { refunds = [], createThrows = false, claimWins = true, re
     create: async (p) => { calls.create.push(p); if (createThrows) throw new Error('card_declined'); return { id: 're_test_1', ...p }; },
   } };
   const effects = {
-    claimDead: async (next) => { calls.claim.push(next); if (claimWins) row.status = next; return claimWins; },
-    markRow: async (fields) => { calls.mark.push(fields); if (markThrows) throw new Error('db down'); row.vehicle_details = { ...row.vehicle_details, ...fields }; },
+    // batch 260 2: the flip carries its vehicle_details patch; the mark lands only on the row this settle locked.
+    claimDead: async (next, patch = {}) => { calls.claim.push(next); if (claimWins) { row.status = next; row.vehicle_details = { ...row.vehicle_details, ...patch }; } return claimWins; },
+    markRow: async (fields, token) => { calls.mark.push(fields); if (markThrows) throw new Error('db down');
+      if (row.status !== 'failed' || row.vehicle_details?._settling?.token !== token) throw new Error('lock lost');
+      const m = { ...row.vehicle_details, ...fields }; for (const k of Object.keys(m)) if (m[k] === null) delete m[k]; row.vehicle_details = m; },
     reread: async () => rereadRow,
     alert: async (...a) => { calls.alert.push(a); },
   };

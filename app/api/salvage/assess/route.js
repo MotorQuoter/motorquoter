@@ -52,7 +52,7 @@ import { applyFogBumperRule, completenessFlagsFor, frontImpactIsOneCorner } from
 import { dropCategorySentences } from '@/lib/categoryProse.mjs';   // batch 247 B2(ii)
 import { categoryMarkerLine } from '@/lib/categoryMarker.mjs';     // batch 247 B2 ruling 2
 import { dropV5Sentences } from '@/lib/v5Prose.mjs';                // batch 247 B3 ruling 1
-import { isRunDead, settleDeadRun, runStartStamp } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B
+import { isRunDead, isSettling, settleDeadRun, runStartStamp } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B
 import { newRunFacts, runWithFacts, markPhase, recordCall, summariseRunFacts, forBuyer } from '@/lib/runFacts.mjs';   // batch 252 A2
 // ── Body-class resolution ──────────────────────────────────────────────────────
 // Keyword set from 270-session string enumeration (25 Jun 2026).
@@ -3461,15 +3461,21 @@ export async function GET(request) {
     const _settleDead = (row, promo) => settleDeadRun({
       row, promo, salvageId, paymentIntentId, chargeAmount,
       stripe: promo ? null : new Stripe(process.env.STRIPE_SECRET_KEY),
-      claimDead: async (next) => {
-        const { data } = await supabase.from('salvage_sessions').update({ status: next })
+      // batch 260 2: the flip writes its vehicle_details patch (the settle lock, or a no-money marker) in the SAME update.
+      claimDead: async (next, patch = {}) => {
+        const { data } = await supabase.from('salvage_sessions').update({ status: next, vehicle_details: { ...(row.vehicle_details || {}), ...patch } })
           .eq('id', salvageId).eq('status', 'processing').is('assessment', null).select('id');
         return Array.isArray(data) && data.length > 0;
       },
-      markRow: async (fields) => {
-        const { error } = await supabase.from('salvage_sessions')
-          .update({ vehicle_details: { ...(row.vehicle_details || {}), ...fields } }).eq('id', salvageId);
+      // batch 260 2: the final mark lands only on the row this request locked (status 'failed' + its own _settling token), so it
+      // can never write over a newer run. A null field removes the key (releases the lock).
+      markRow: async (fields, token) => {
+        const merged = { ...(row.vehicle_details || {}), ...fields };
+        for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
+        const { data, error } = await supabase.from('salvage_sessions').update({ vehicle_details: merged })
+          .eq('id', salvageId).eq('status', 'failed').eq('vehicle_details->_settling->>token', String(token)).select('id');
         if (error) throw new Error(JSON.stringify(error));
+        if (!Array.isArray(data) || data.length === 0) throw new Error('settle lock no longer held — row not marked');
       },
       reread: async () => (await supabase.from('salvage_sessions').select('status, assessment, vehicle_details').eq('id', salvageId).single()).data,
       alert: sendOpsAlert,
@@ -3586,6 +3592,13 @@ export async function GET(request) {
         return NextResponse.json(settled.body, { status: settled.http });
       }
       // Live processing session (within window) — return 409
+      return NextResponse.json({ error: 'Assessment already in progress' }, { status: 409 });
+    }
+
+    // batch 260 2: a dead paid run is being settled (refund in flight) — no new run starts until the settle lock is released.
+    // Same reply as a live run: the page polls, and the status route reports the outcome once the refund attempt has finished.
+    if (!check?.assessment && isSettling(check)) {
+      console.warn(`[RUN SETTLING] salvageId=${salvageId} — settle lock held since ${check.vehicle_details?._settling?.at}; run refused`);
       return NextResponse.json({ error: 'Assessment already in progress' }, { status: 409 });
     }
 
