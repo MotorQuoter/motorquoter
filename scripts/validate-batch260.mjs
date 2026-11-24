@@ -200,3 +200,17 @@ test('6b. "DRIVERS DOOR WILL NOT OPEN, BONNET DAMAGED" keeps its normal concern 
     'box', NC.chargedCounts(ledger, isChargedRow), NC.COUNT_PANELS, new Set(['bonnet']));
   assert.equal(line, 'The auction notes say: "DRIVERS DOOR WILL NOT OPEN, BONNET DAMAGED". Auction notes can understate the problem — check before bidding. Costed in the repair breakdown: bonnet.');
 });
+
+// ── 7. a notes figure counts only when it IS the reading ──
+const MC = await import('@/lib/mileageCheck.mjs');
+test('7a. reading forms give the figure; any other word between gives none; no minimum value', () => {
+  const fig = (l) => MC.notesMileageFigures([l]).map(x => x.miles);
+  for (const [l, m] of [['MILEAGE 45,000', 45000], ['ODOMETER: 12345', 12345], ['ODO READS 524', 524], ['MILES SHOWING 8,915', 8915],
+    ['ODOMETER READING 20735', 20735], ['45,000 MILES', 45000], ['ODO 12 MILES', 12], ['CLOCKED AT 98000', 98000]]) assert.deepEqual(fig(l), [m], l);
+  assert.deepEqual(fig('12,000 KM'), [Math.round(12000 / 1.609344)]);
+  for (const l of ['ODOMETER NOT WORKING, 1 KEY', 'MILES NOT WARRANTED, 2 KEYS', 'VIEW FULL VEHICLE MILEAGE HISTORY VIA VEHICLE REPORT', 'NUMBER OF KEYS 1']) assert.deepEqual(fig(l), [], l);
+});
+test('7b. "ODOMETER NOT WORKING, 1 KEY" against a 95,139 listing: no notes-mileage line, no slot override', () => {
+  assert.deepEqual(MC.notesMileageCheck(['ODOMETER NOT WORKING, 1 KEY', 'MILES NOT WARRANTED, 2 KEYS'], { listing: 95139, source: 'box' }), []);
+  assert.equal(MC.notesMileageCheck(['ODOMETER READING 20735'], { listing: 95139, source: 'box' }).length, 1, 'LC72NZV still caught');
+});
