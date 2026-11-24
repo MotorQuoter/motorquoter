@@ -1,6 +1,7 @@
 // batch 259 (Vincent, 24 Nov: "y to all" on the batch 258 findings). £0: global fetch is stubbed (no network); synthetic
 // inputs only.
 //   1. the note's AIRBAG panel counts the charged SRS row (lib/copartNotes.mjs NOTE_PANEL_CHARGED_AS, the one mapping).
+//   2. an "unable to open" note no photo shows open → "Copart could not open the <target>…" (+ "itself is costed above" if charged).
 //   node --loader ./scripts/lib/alias-loader.mjs scripts/validate-batch259.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -38,4 +39,39 @@ test('1c. one owner: the mapping lives in lib/copartNotes.mjs only; the route bu
   assert.ok(route.includes('name:    SRS_ROW_NAME,'));
   assert.ok(!route.includes("'SRS airbag kit (deployed)'"), 'the row name has one owner');
   for (const f of ['lib/notesConfirm.mjs', 'app/api/salvage/assess/route.js']) assert.ok(!readFileSync(f, 'utf8').includes('NOTE_PANEL_CHARGED_AS'), `${f}: no second special case`);
+});
+
+// ── 2. "unable to open" with no photo showing the panel open ──
+const { stampCopartNotes } = await import('@/lib/copartNotes.mjs');
+const BONNET_NOTE = { line: 'UNABLE TO OPEN BONNET', kind: 'concern', panels: [] };
+const BONNET_ROW = { panelId: 'BONNET', name: 'Bonnet', action: 'replace', oem: 300, used: 165, _tableMandated: true };
+const BOOT_ROW = { panelId: 'BOOT_LID', name: 'Boot lid', action: 'replace', oem: 300, used: 165, _tableMandated: true };
+const openLines = (ledger, notes, opened = new Set(), source = 'box') =>
+  notesConcernLines({ lines: notes }, source, chargedCounts(ledger, isChargedRow), COUNT_PANELS, opened);
+
+test('2a. target charged → both sentences', () => {
+  assert.equal(openLines([BONNET_ROW], [BONNET_NOTE])[0],
+    'The auction notes say: "UNABLE TO OPEN BONNET". Copart could not open the bonnet, so nothing under it has been seen. The bonnet itself is costed above.');
+  assert.equal(openLines([BOOT_ROW], [{ line: 'TAILGATE WONT OPEN', kind: 'concern', panels: [] }], new Set(), 'paste')[0],
+    'Copart\'s notes say: "TAILGATE WONT OPEN". Copart could not open the boot, so nothing under it has been seen. The boot itself is costed above.');
+});
+
+test('2b. target not charged → the first sentence only (another panel being charged does not count)', () => {
+  assert.equal(openLines([WS_ROW, BOOT_ROW], [BONNET_NOTE])[0],
+    'The auction notes say: "UNABLE TO OPEN BONNET". Copart could not open the bonnet, so nothing under it has been seen.');
+});
+
+test('2c. opened-yes → the batch 248-250 line, unchanged', () => {
+  assert.equal(openLines([BONNET_ROW], [BONNET_NOTE], new Set(['bonnet']))[0],
+    'The auction notes say: "UNABLE TO OPEN BONNET". A listing photo shows the bonnet open, so this note may be out of date.');
+});
+
+test('2d. one text on Red Flags (screen + PDF read it) and the checklist', () => {
+  const out = { 'Red Flags': '', 'WhatsApp Inspection Checklist': '' };
+  stampCopartNotes(out, { additionalNotes: 'UNABLE TO OPEN BONNET' }, { notesRead: { lines: [BONNET_NOTE] },
+    chargedCounts: chargedCounts([BONNET_ROW], isChargedRow), countPanels: COUNT_PANELS, openedPanels: new Set() });
+  const L = 'The auction notes say: "UNABLE TO OPEN BONNET". Copart could not open the bonnet, so nothing under it has been seen. The bonnet itself is costed above.';
+  assert.ok(out['Red Flags'].split('\n').includes(`- ${L}`), out['Red Flags']);
+  assert.ok(out['WhatsApp Inspection Checklist'].split('\n').includes(`1. ${L}`), out['WhatsApp Inspection Checklist']);
+  assert.ok(!/Not costed/.test(out['Red Flags']));
 });

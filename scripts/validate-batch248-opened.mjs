@@ -35,9 +35,9 @@ test('1. the reader prompt says an access line names no damage panel; with panel
   assert.ok(p.includes('A line that says something cannot be opened, started, closed or accessed (for example "UNABLE TO OPEN BONNET") is about access, not damage: it names NO panel — it is a concern with an empty list.'));
   assert.ok(p.includes('something that will not start, open, close or charge'), 'still a concern');
   assert.deepEqual(notesPanels({ lines: [{ line: 'UNABLE TO OPEN BONNET', kind: 'concern', panels: [] }] }), []);
-  // the line then reads "Not costed" (no photo shows it open)
+  // batch 259 2: no photo shows it open → "Copart could not open the bonnet…" (was "Not costed")
   assert.equal(notesConcernLines({ lines: [{ line: 'UNABLE TO OPEN BONNET', kind: 'concern', panels: [] }] }, 'box')[0],
-    'The auction notes say: "UNABLE TO OPEN BONNET". Not costed. Auction notes can understate the problem — check before bidding.');
+    'The auction notes say: "UNABLE TO OPEN BONNET". Copart could not open the bonnet, so nothing under it has been seen.');
 });
 
 test('2. the frame-zone read is untouched: no "opened" in its request or its output', async () => {
@@ -47,7 +47,7 @@ test('2. the frame-zone read is untouched: no "opened" in its request or its out
   assert.ok(!/opened/.test(JSON.stringify(lastBody)));
 });
 
-test('3. code matches the note to bonnet / boot from its text; Vincent\'s wording when a photo shows it open, else the existing line', () => {
+test('3. code matches the note to bonnet / boot from its text; Vincent\'s wording when a photo shows it open, else the batch 259 2 line', () => {
   assert.equal(openNoteTarget('UNABLE TO OPEN BONNET'), 'bonnet');
   assert.equal(openNoteTarget('UNABLE TO OPEN BONNET DUE TO DAMAGE, CANNOT GET POWER'), 'bonnet');
   assert.equal(openNoteTarget('BONNET WILL NOT OPEN'), 'bonnet');
@@ -60,7 +60,7 @@ test('3. code matches the note to bonnet / boot from its text; Vincent\'s wordin
   ] };
   const both = notesConcernLines(read, 'box', new Map(), new Set(), new Set(['bonnet']));
   assert.equal(both[0], BONNET_LINE);
-  assert.equal(both[1], 'The auction notes say: "UNABLE TO OPEN THE BOOT". Not costed. Auction notes can understate the problem — check before bidding.', 'boot not shown open → existing line');
+  assert.equal(both[1], 'The auction notes say: "UNABLE TO OPEN THE BOOT". Copart could not open the boot, so nothing under it has been seen.', 'boot not shown open → batch 259 2 line');
   assert.equal(notesConcernLines(read, 'paste', new Map(), new Set(), new Set(['boot']))[1],
     'Copart\'s notes say: "UNABLE TO OPEN THE BOOT". A listing photo shows the boot open, so this note may be out of date.');
   assert.equal(notesOpenedText('UNABLE TO OPEN BONNET', 'box', 'bonnet'), BONNET_LINE);
@@ -92,6 +92,6 @@ test('LC72NZV: reader says panels [] (as now ruled) + a bonnet-open answer on ph
   const rf = out['Red Flags'];
   assert.ok(rf.includes(`- ${BONNET_LINE}`), rf);
   assert.ok(!/Costed in the repair breakdown: bonnet/.test(rf));
-  assert.ok(rf.includes('- The auction notes say: "UNABLE TO OPEN THE BOOT". Not costed. Auction notes can understate the problem — check before bidding.'));
+  assert.ok(rf.includes('- The auction notes say: "UNABLE TO OPEN THE BOOT". Copart could not open the boot, so nothing under it has been seen.'));
   assert.ok(out['WhatsApp Inspection Checklist'].includes(BONNET_LINE));
 });
