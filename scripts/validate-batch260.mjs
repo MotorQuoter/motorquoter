@@ -227,3 +227,26 @@ test('8. per-view parse takes the resolved leading identifier (one resolver, sha
   assert.ok(!route.includes('if (knownIds.has(rawId)) {'));
   assert.ok(route.indexOf('const _tok = resolvePanelToken(rawId);') < route.indexOf('if (_tok.panelId && knownIds.has(_tok.panelId)) {'));
 });
+
+// ── 10. one owner for the dead-run buyer messages ──
+test('10. the lost-flip reply and the status poll read the same words and flags from diedReplyFromMarkers', async () => {
+  const rows = [
+    { status: 'failed', assessment: null, vehicle_details: { _refunded: { status: 'refunded' } } },
+    { status: 'failed', assessment: null, vehicle_details: { _refunded: { status: 'refund_failed' } } },
+    { status: 'promo_redeemed', assessment: null, vehicle_details: { _runDied: { kind: 'promo' } } },
+  ];
+  for (const r of rows) {
+    const d = LC.diedReplyFromMarkers(r);
+    const poll = statusReply(r, NOW).body;
+    // the lost-flip path: a settle that loses the flip rereads this row
+    const lost = await LC.settleDeadRun({ row: deadPaid(), promo: r.status === 'promo_redeemed', salvageId: 'sX', paymentIntentId: 'pi', chargeAmount: 1,
+      stripe: null, claimDead: async () => false, markRow: async () => {}, reread: async () => r, log: quiet, now: NOW });
+    for (const k of ['error', 'refunded', 'refundStatus']) { assert.equal(poll[k], d[k], `poll ${k}`); assert.equal(lost.body[k], d[k], `lost-flip ${k}`); }
+  }
+  assert.equal(LC.diedReplyFromMarkers({ status: 'processing', vehicle_details: { _refunded: { status: 'refunded' } } }), null, 'a live run is never reported settled');
+  assert.equal(LC.diedReplyFromMarkers({ status: 'failed', vehicle_details: { _runDied: { kind: 'promo' } } }), null, 'promo marker counts only on promo_redeemed');
+  for (const f of ['lib/assessStatus.mjs']) {
+    const src = readFileSync(f, 'utf8');
+    assert.ok(!/RUN_DIED_REFUNDED_MESSAGE|RUN_DIED_FREE_MESSAGE|runDiedRefundFailedMessage/.test(src), `${f} holds no copy of the messages`);
+  }
+});
