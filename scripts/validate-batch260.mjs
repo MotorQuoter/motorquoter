@@ -107,3 +107,34 @@ test('2e. route: the flip writes its patch in the same update; the mark is filte
   const g = route.indexOf('if (!check?.assessment && isSettling(check)) {');
   assert.ok(g > route.indexOf('if (isRunDead(check)) {') && g < route.indexOf('const refundCheck = await chargeRefunded('));
 });
+
+// ── 3. a stale refund_failed marker never speaks for a later run ──
+test('3a. the claim that starts a new run clears every dead-run marker; the live run is reported as processing; the saved report carries none', () => {
+  const failed = { status: 'failed', assessment: null, vehicle_details: { promoToken: undefined, odometer: 524,
+    _refunded: { status: 'refund_failed', at: ago(2000) }, _runDied: { kind: 'rerun' }, _settling: { at: ago(5), token: 'old' },
+    _runProgress: { startedAt: ago(2000), phase: 'call1' } } };
+  // the route's paid claim: session.vehicle_details = { ...clearRunMarkers(vd), _runProgress: runStartStamp(sha) }
+  const vd = { ...LC.clearRunMarkers(failed.vehicle_details), _runProgress: LC.runStartStamp('sha', NOW) };
+  for (const k of ['_refunded', '_runDied', '_settling']) assert.ok(!(k in vd), k);
+  assert.equal(vd.odometer, 524, 'other fields kept');
+  const live = { ...failed, status: 'processing', vehicle_details: vd };
+  assert.deepEqual(statusReply(live, NOW).body, { status: 'processing', phase: 'start' });
+  // the final save writes vehicle_details derived from the claim's copy (enrichedVd ← normaliseLot(session.vehicle_details))
+  const saved = { ...live, status: 'assessed', assessment: { ok: 1 } };
+  assert.equal(statusReply(saved, NOW).body.status, 'complete');
+  assert.ok(!('_refunded' in saved.vehicle_details));
+});
+
+test('3b. statusReply judges processing before any marker, even if one were still present', () => {
+  const r = { status: 'processing', assessment: null, vehicle_details: { _refunded: { status: 'refund_failed' }, _runProgress: { startedAt: ago(10), phase: 'per-view' } } };
+  assert.deepEqual(statusReply(r, NOW).body, { status: 'processing', phase: 'per-view' });
+  const dead = { ...r, vehicle_details: { ...r.vehicle_details, _runProgress: { startedAt: ago(901), phase: 'per-view' } } };
+  assert.deepEqual(statusReply(dead, NOW).body, { status: 'dead' });
+  // a row that is not processing still reads its marker
+  assert.equal(statusReply({ ...r, status: 'failed' }, NOW).body.refundStatus, 'refund_failed');
+});
+
+test('3c. route: the run-start vehicle_details go through clearRunMarkers', () => {
+  const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
+  assert.ok(route.includes('session.vehicle_details = { ...clearRunMarkers(session.vehicle_details), _runProgress: runStartStamp(_sha) };'));
+});

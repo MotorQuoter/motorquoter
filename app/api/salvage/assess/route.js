@@ -52,7 +52,7 @@ import { applyFogBumperRule, completenessFlagsFor, frontImpactIsOneCorner } from
 import { dropCategorySentences } from '@/lib/categoryProse.mjs';   // batch 247 B2(ii)
 import { categoryMarkerLine } from '@/lib/categoryMarker.mjs';     // batch 247 B2 ruling 2
 import { dropV5Sentences } from '@/lib/v5Prose.mjs';                // batch 247 B3 ruling 1
-import { isRunDead, isSettling, settleDeadRun, runStartStamp } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B
+import { isRunDead, isSettling, settleDeadRun, runStartStamp, clearRunMarkers } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B
 import { newRunFacts, runWithFacts, markPhase, recordCall, summariseRunFacts, forBuyer } from '@/lib/runFacts.mjs';   // batch 252 A2
 // ── Body-class resolution ──────────────────────────────────────────────────────
 // Keyword set from 270-session string enumeration (25 Jun 2026).
@@ -3642,7 +3642,8 @@ export async function GET(request) {
     // batch 252 A3: the run-start stamp. Paid: written in the SAME update that claims 'processing', so a paid processing row
     // always carries its start (the dead-run window counts from it). Promo: the claim happened above, so the stamp is a
     // separate write; if it fails the row falls back to created_at (wider window). A stamp write never fails the run.
-    session.vehicle_details = { ...(session.vehicle_details || {}), _runProgress: runStartStamp(_sha) };
+    // batch 260 3: the new run's vehicle_details carry no dead-run marker from an earlier attempt (clearRunMarkers, the one owner).
+    session.vehicle_details = { ...clearRunMarkers(session.vehicle_details), _runProgress: runStartStamp(_sha) };
     if (promoToken) {
       const { error: stampErr } = await supabase.from('salvage_sessions').update({ vehicle_details: session.vehicle_details })
         .eq('id', salvageId).eq('status', 'processing');
