@@ -3,6 +3,7 @@
 //   1. the note's AIRBAG panel counts the charged SRS row (lib/copartNotes.mjs NOTE_PANEL_CHARGED_AS, the one mapping).
 //   2. an "unable to open" note no photo shows open → "Copart could not open the <target>…" (+ "itself is costed above" if charged).
 //   3. the mileage slot label is "Mileage" on every branch.
+//   4. a beam that reaches the flags through the not-visible floor reads BEAM_NOT_SEEN_REASON (flag, checklist, card).
 //   node --loader ./scripts/lib/alias-loader.mjs scripts/validate-batch259.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -94,4 +95,21 @@ test('3. label "Mileage" on every branch; verdicts and detail unchanged', () => 
     assert.equal(s.label, 'Mileage'); assert.equal(s.verdict, verdict); assert.equal(s.detail, detail);
   }
   assert.ok(!readFileSync('lib/mileageCorroboration.mjs', 'utf8').includes("label: 'Mileage corroborated"));
+});
+
+// ── 4. a never-seen beam reads the beam's own not-seen line ──
+const { seedChecklistFromFlags, BEAM_NOT_SEEN_REASON, beamNotSeenText } = await import('@/lib/parts.mjs');
+const { buildDamageCards } = await import('@/lib/damageCards.mjs');
+test('4. beam via the not-visible floor → BEAM_NOT_SEEN_REASON on the flag, checklist and card; other panels unchanged', () => {
+  assert.equal(beamNotSeenText('FRONT_BUMPER_REINFORCEMENT'), BEAM_NOT_SEEN_REASON);
+  assert.equal(beamNotSeenText('SLAM_PANEL'), null);
+  const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
+  assert.ok(route.includes("reason: beamNotSeenText(panelId) ?? AMALG_REASON_NOT_VISIBLE, _amalgNotVisible: true });"));
+  const beam = { panelId: 'FRONT_BUMPER_REINFORCEMENT', partName: 'Bumper reinforcement', zone: 'front', weight: 'medium', reason: BEAM_NOT_SEEN_REASON, _amalgNotVisible: true };
+  const slam = { panelId: 'SLAM_PANEL', partName: 'Slam panel', zone: 'front', weight: 'medium', reason: 'not clear from the listing photographs — condition unconfirmed; ask for it on the WhatsApp inspection before bidding', _amalgNotVisible: true };
+  const cl = seedChecklistFromFlags('1. x', [beam, slam], {});
+  assert.ok(cl.split('\n').includes(`2. ${BEAM_NOT_SEEN_REASON}`), cl);
+  assert.ok(cl.split('\n').includes('3. Show Slam panel close-up — not clear from the listing photographs; condition unconfirmed.'), cl);
+  const card = buildDamageCards({ gatedParts: [], flaggedParts: [beam] }).find(c => c.part === 'Bumper reinforcement');
+  assert.equal(card?.note, BEAM_NOT_SEEN_REASON);
 });

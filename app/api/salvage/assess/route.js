@@ -31,7 +31,7 @@ import {
   normName, sumPartsRealistic, reconcileParts,
   applyVisibilityGate, finalizeLampInstrumentation, classifyLampMoneyRows, tier2LampDisclosureFlag,
   lampChecklistItem, appendChecklistItem,
-  assembleVdsParts, assembleKcdParts, bindClaimClasses, findProseDamageUncosted, addProseDamageInspection, unbindUnchargedCostClaims, codeOwnDriverSentence, buildBuyerFlags, seedChecklistFromFlags, stripBodyIneligible, enforceBeamSeenOnly,
+  assembleVdsParts, assembleKcdParts, bindClaimClasses, findProseDamageUncosted, addProseDamageInspection, unbindUnchargedCostClaims, codeOwnDriverSentence, buildBuyerFlags, seedChecklistFromFlags, stripBodyIneligible, enforceBeamSeenOnly, beamNotSeenText,
   reconcileFlagMoneyWording, rewordDisputedFlags, dropNotVisibleForCharged, trimPanelOverlaps, discloseSplitVoteUncosted, nameOtherFlags,
   FRONT_SENSORS_REASON,   // batch 253 B1
 } from '@/lib/parts.mjs';
@@ -2572,7 +2572,7 @@ export function amalgamate(groups, viewPanelSets) {   // batch 171: exported (re
     } else if (resolving === 0) {
       console.log(`[AMALG] ${panelId} 0 resolving — not-visible → floor`);
       costedParts.push({ panelId, partName, zone, independentlyVisible: false, partHeight: null });
-      flaggedParts.push({ panelId, partName, zone, weight: 'medium', reason: AMALG_REASON_NOT_VISIBLE, _amalgNotVisible: true });
+      flaggedParts.push({ panelId, partName, zone, weight: 'medium', reason: beamNotSeenText(panelId) ?? AMALG_REASON_NOT_VISIBLE, _amalgNotVisible: true });   // batch 259 4
     } else if (severeOverride) {
       if (isFlagOnly) {
         console.log(`[AMALG] ${panelId} SEVERE damaged (flag-class) → flag (not cost)`);
