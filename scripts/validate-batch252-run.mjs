@@ -160,7 +160,7 @@ assert('runAge basis', [runAge(paidRow(), NOW).basis, runAge(paidRow({ vehicle_d
   const out = await settle(row, h);
   assert('T9 refund failure → logged, paged once, row marked refund_failed, buyer told to contact support with the reference',
     [h.calls.alert.length, h.calls.alert[0]?.[0], row.vehicle_details._refunded.status, out.body.refunded, out.body.error],
-    [1, 'run-died-refund-failed', 'refund_failed', false, runDiedRefundFailedMessage('pi_1')]);
+    [1, 'run-died-refund-failed:sal-1', 'refund_failed', false, runDiedRefundFailedMessage('pi_1')]);   // batch 260 4: per salvage id
   ok('T9 the reference is the payment intent', out.body.error.includes('(Reference: pi_1)') && out.body.error.includes('support@motorquoter.app'));
 }
 { // T10 payment intent not captured

@@ -138,3 +138,21 @@ test('3c. route: the run-start vehicle_details go through clearRunMarkers', () =
   const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
   assert.ok(route.includes('session.vehicle_details = { ...clearRunMarkers(session.vehicle_details), _runProgress: runStartStamp(_sha) };'));
 });
+
+// ── 4. every failed dead-run refund reaches ops ──
+test('4. two customers whose refund fails in the same hour both page (the 60-min throttle is keyed on kind)', async () => {
+  const sent = [], lastByKind = new Map();
+  const throttledAlert = async (kind, subject, body) => {   // sendOpsAlert's rule: one send per kind per 60 minutes
+    const last = lastByKind.get(kind);
+    if (last != null && NOW - last < 60 * 60 * 1000) return { skipped: true };
+    lastByKind.set(kind, NOW); sent.push({ kind, body });
+  };
+  for (const id of ['sal-A', 'sal-B']) {
+    const row = deadPaid(); const w = world(row, { createThrows: true });
+    await LC.settleDeadRun({ row, promo: false, salvageId: id, paymentIntentId: `pi_${id}`, chargeAmount: 1499, stripe: w.stripe,
+      claimDead: w.claimDead, markRow: w.markRow, reread: w.reread, alert: throttledAlert, log: quiet, now: NOW, token: `t-${id}` });
+  }
+  assert.deepEqual(sent.map(s => s.kind), ['run-died-refund-failed:sal-A', 'run-died-refund-failed:sal-B']);
+  assert.ok(sent[1].body.includes('salvage sal-B') && sent[1].body.includes('pi_sal-B'));
+  assert.equal(LC.refundFailedAlertKind('x'), 'run-died-refund-failed:x');
+});
