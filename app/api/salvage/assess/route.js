@@ -3483,12 +3483,15 @@ export async function GET(request) {
       alert: sendOpsAlert,
     });
 
+    // batch 263 1: the token row is read ONCE here and is visible to the promo claim below (batch 260 5 read it from a
+    // second block where `tokenCheck` was out of scope — every promo / free-report run threw a ReferenceError).
+    let tokenCheck = null;
     if (promoToken) {
-      const { data: tokenCheck } = await supabase
+      ({ data: tokenCheck } = await supabase
         .from('salvage_sessions')
         .select('vehicle_details')
         .eq('id', salvageId)
-        .single();
+        .single());
       if (!tokenCheck || tokenCheck.vehicle_details?.promoToken !== promoToken) {
         return NextResponse.json({ error: 'Invalid promo token' }, { status: 403 });
       }
