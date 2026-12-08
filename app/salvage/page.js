@@ -7,6 +7,7 @@ import { formatOdometer } from '@/lib/odometerDisplay';
 import { isRoiPlate } from '@/lib/roiPlate';
 import { FREE_REPORT_STRINGS } from '@/config/freeReport.mjs';
 import { checkFreeReportToken } from '@/lib/freeReportStatus.mjs';
+import { normaliseVrm, vrmProblem, prefillVrm } from '@/lib/registration.mjs';
 
 const ZIP_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
 const MAX_PHOTOS = 40;          // shared ceiling: individual-photo path and zip path both cap here
@@ -29,15 +30,15 @@ function zipLotFromFilename(name) {
 const LISTING_COPY = {
   copart: {
     label: 'Copart Listing',
-    placeholder: 'Select All on the Copart listing page (Ctrl+A / Cmd+A), then paste here.\n\nVRM, lot number, and damage details are extracted automatically.',
+    placeholder: 'Select All on the Copart listing page (Ctrl+A / Cmd+A), then paste here.\n\nLot number and damage details are extracted automatically.',
   },
   iaa: {
     label: 'IAA / SYNETIQ Listing',
-    placeholder: 'Paste the full IAA / SYNETIQ listing page here.\n\nVRM, lot number, and damage details are extracted automatically.',
+    placeholder: 'Paste the full IAA / SYNETIQ listing page here.\n\nLot number and damage details are extracted automatically.',
   },
 };
 function listingCopy(source) {
-  return LISTING_COPY[source] || { label: 'Auction Listing', placeholder: 'Paste the full auction listing page here.\n\nVRM, lot number, and damage details are extracted automatically.' };
+  return LISTING_COPY[source] || { label: 'Auction Listing', placeholder: 'Paste the full auction listing page here.\n\nLot number and damage details are extracted automatically.' };
 }
 
 export default function SalvagePage() {
@@ -249,18 +250,15 @@ export default function SalvagePage() {
   };
 
   // ── Paste-in helpers ───────────────────────────────────────────────────
-  function extractVrnFromText(text) {
-    const m = text.match(/VRN:\s*\n?\s*([A-Z0-9]{2,9})/i);
-    return m ? m[1].toUpperCase().replace(/\s+/g, '') : null;
-  }
-
   function extractLotFromText(text) {
     const m = text.match(/Lot number:\s*\n?\s*(\d+)/i);
     return m ? m[1] : null;
   }
 
+  // batch 261 1: the Registration box is the run's reg. A paste that still carries one (other auctions, or
+  // Copart reverting) pre-fills an EMPTY box; it never overwrites what the buyer typed (lib/registration.mjs).
   const handleDescriptionChange = (text) => {
-    const vrn = extractVrnFromText(text);
+    const vrn = details.vrm ? null : (prefillVrm('', text) || null);
     const lot = extractLotFromText(text);
     setDetails(p => ({
       ...p,
@@ -268,7 +266,7 @@ export default function SalvagePage() {
       ...(vrn && !p.vrm ? { vrm: vrn } : {}),
       ...(lot && !p.lotNumber ? { lotNumber: lot } : {}),
     }));
-    if (vrn && !details.vrm) {
+    if (vrn) {
       setVrnAutoFilled(true);
       setDvlaStatus('');
       handleVrmLookup(vrn);
@@ -358,6 +356,11 @@ export default function SalvagePage() {
     if (zipImagePaths.length === 0 && images.length === 0) {
       setError('Drop the auction zip or upload photos to continue.');
       return;
+    }
+    // batch 261 1: the Registration box is required (a re-run's reg is locked from the paid run).
+    if (!isRerun) {
+      const regProblem = vrmProblem(details.vrm);
+      if (regProblem) { setError(regProblem); return; }
     }
     setError('');
     setLoading(true);
@@ -643,7 +646,7 @@ export default function SalvagePage() {
 
           {/* Auction Listing paste box — label + guidance adapt to the selected auction source */}
           <div>
-            <div className="field-label">{listingCopy(auctionSource).label} <span>(paste the whole page — VRM and lot extracted automatically)</span></div>
+            <div className="field-label">{listingCopy(auctionSource).label} <span>(paste the whole page — Lot number extracted automatically)</span></div>
             <textarea
               className="textarea-input"
               style={{ minHeight: 160 }}
@@ -651,10 +654,71 @@ export default function SalvagePage() {
               value={details.damageDescription}
               onChange={e => handleDescriptionChange(e.target.value)}
             />
-            {vrnAutoFilled && details.vrm && (
+            {details.lotNumber && (
               <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
-                Auto-extracted — VRM: <strong style={{ color: 'var(--text)' }}>{details.vrm}</strong>{details.lotNumber ? ` · Lot: ${details.lotNumber}` : ''}
+                Lot: <strong style={{ color: 'var(--text)' }}>{details.lotNumber}</strong>
               </div>
+            )}
+          </div>
+
+          {/* batch 261 1: Registration - required. Copart shows the reg as an image, so the paste no longer
+              carries it; the buyer types the reg on the auction page. A paste that does carry one pre-fills this box. */}
+          <div>
+            <div className="field-label">Registration</div>
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, lineHeight: 1.4 }}>Type the reg as shown on the auction page.</div>
+            <input
+              className="text-input"
+              placeholder="e.g. AB12CDE"
+              aria-label="Registration"
+              value={details.vrm}
+              onChange={e => { setDetails(p => ({ ...p, vrm: normaliseVrm(e.target.value) })); setDvlaStatus(''); setVrnAutoFilled(false); }}
+              onBlur={e => { const v = normaliseVrm(e.target.value); if (v.length >= 2) handleVrmLookup(v); }}
+              maxLength={12}
+              disabled={isRerun}
+              style={{ opacity: isRerun ? 0.6 : 1, cursor: isRerun ? 'not-allowed' : 'text' }}
+            />
+            {isRerun && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>VRM locked — re-run is for this vehicle only</div>}
+            {dvlaStatus === 'loading' && (
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', padding: '4px 0' }}>🔍 Looking up vehicle...</div>
+            )}
+            {dvlaStatus === 'found' && dvlaData && (
+              <div>
+                <div style={{ fontSize: 12, color: '#4ade80', padding: '4px 0' }}>
+                  ✓ Verified — {[dvlaData.make, dvlaData.model, dvlaData.yearOfManufacture].filter(Boolean).join(' ')} · {dvlaData.fuelType} · {dvlaData.colour}
+                </div>
+                {dvlaData.motHistory?.length > 0 && (
+                  <div style={{ marginTop: 4, paddingLeft: 2 }}>
+                    {dvlaData.motHistory.slice(0, 4).map((test, i) => {
+                      const pass = test.testResult?.toUpperCase() === 'PASSED';
+                      const advisories = test.defects?.filter(d => d.type === 'ADVISORY' || d.type === 'PRS') || [];
+                      return (
+                        <div key={i} style={{ marginBottom: 3 }}>
+                          <div style={{ fontSize: 11, display: 'flex', gap: 6 }}>
+                            <span style={{ color: pass ? '#4ade80' : '#f87171', fontWeight: 700, flexShrink: 0 }}>{pass ? '✓' : '✗'}</span>
+                            <span style={{ color: 'var(--text-dim)' }}>{test.completedDate}{formatOdometer(test).label ? ` · ${formatOdometer(test).label}` : ''}</span>
+                          </div>
+                          {advisories.map((adv, j) => (
+                            <div key={j} style={{ fontSize: 10, color: 'var(--text-dim)', paddingLeft: 16, lineHeight: 1.4 }}>↳ {adv.text}</div>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+            {dvlaStatus === 'not_found' && (
+              <div style={{ fontSize: 12, color: '#f87171', padding: '4px 0' }}>
+                ⚠️ {dvlaError || 'VRM not found — check and retry'}
+              </div>
+            )}
+            {motWarning && (
+              <div style={{ fontSize: 12, color: '#f5c842', padding: '6px 10px', background: 'rgba(245,200,66,0.1)', borderRadius: 6, marginTop: 4 }}>
+                {motWarning}
+              </div>
+            )}
+            {vrnAutoFilled && details.vrm && (
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>Filled in from the pasted page - check it matches the auction page.</div>
             )}
           </div>
 
@@ -774,56 +838,6 @@ export default function SalvagePage() {
           <div>
             <div className="field-label">Vehicle Details <span>(all optional)</span></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input
-                className="text-input"
-                placeholder="Registration / VRM (e.g. AB12CDE)"
-                value={details.vrm}
-                onChange={e => { setDetails(p => ({ ...p, vrm: e.target.value.toUpperCase() })); setDvlaStatus(''); }}
-                onBlur={e => { if (e.target.value.length >= 2) handleVrmLookup(e.target.value.trim()); }}
-                maxLength={12}
-                disabled={isRerun}
-                style={{ opacity: isRerun ? 0.6 : 1, cursor: isRerun ? 'not-allowed' : 'text' }}
-              />
-              {isRerun && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>VRM locked — re-run is for this vehicle only</div>}
-              {dvlaStatus === 'loading' && (
-                <div style={{ fontSize: 12, color: 'var(--text-dim)', padding: '4px 0' }}>🔍 Looking up vehicle...</div>
-              )}
-              {dvlaStatus === 'found' && dvlaData && (
-                <div>
-                  <div style={{ fontSize: 12, color: '#4ade80', padding: '4px 0' }}>
-                    ✓ Verified — {[dvlaData.make, dvlaData.model, dvlaData.yearOfManufacture].filter(Boolean).join(' ')} · {dvlaData.fuelType} · {dvlaData.colour}
-                  </div>
-                  {dvlaData.motHistory?.length > 0 && (
-                    <div style={{ marginTop: 4, paddingLeft: 2 }}>
-                      {dvlaData.motHistory.slice(0, 4).map((test, i) => {
-                        const pass = test.testResult?.toUpperCase() === 'PASSED';
-                        const advisories = test.defects?.filter(d => d.type === 'ADVISORY' || d.type === 'PRS') || [];
-                        return (
-                          <div key={i} style={{ marginBottom: 3 }}>
-                            <div style={{ fontSize: 11, display: 'flex', gap: 6 }}>
-                              <span style={{ color: pass ? '#4ade80' : '#f87171', fontWeight: 700, flexShrink: 0 }}>{pass ? '✓' : '✗'}</span>
-                              <span style={{ color: 'var(--text-dim)' }}>{test.completedDate}{formatOdometer(test).label ? ` · ${formatOdometer(test).label}` : ''}</span>
-                            </div>
-                            {advisories.map((adv, j) => (
-                              <div key={j} style={{ fontSize: 10, color: 'var(--text-dim)', paddingLeft: 16, lineHeight: 1.4 }}>↳ {adv.text}</div>
-                            ))}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-              {dvlaStatus === 'not_found' && (
-                <div style={{ fontSize: 12, color: '#f87171', padding: '4px 0' }}>
-                  ⚠️ {dvlaError || 'VRM not found — check and retry'}
-                </div>
-              )}
-              {motWarning && (
-                <div style={{ fontSize: 12, color: '#f5c842', padding: '6px 10px', background: 'rgba(245,200,66,0.1)', borderRadius: 6, marginTop: 4 }}>
-                  {motWarning}
-                </div>
-              )}
               <div className="row-fields">
                 <div>
                   <input
