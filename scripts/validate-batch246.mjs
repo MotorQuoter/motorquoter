@@ -125,7 +125,9 @@ const { isInfraFailure } = await import('@/lib/opsAlert.mjs');
 const e400 = (message) => ({ type: 'error', error: { type: 'invalid_request_error', message } });
 check('400 data-retention refusal → infra (pages)', isInfraFailure(400, e400('This model requires 30-day data retention for your organization.')) === true);
 check('400 "not supported for this model" (forced tool_choice) → infra (pages)', isInfraFailure(400, e400('tool_choice: type "tool" and "any" are not supported for this model.')) === true);
-check('400 "is not supported" (a rejected parameter) → infra (pages)', isInfraFailure(400, e400('thinking.type.disabled is not supported for this model. Use thinking.type.adaptive and output_config.effort')) === true);
+check('400 rejected parameter ("... is not supported for this model") → infra (pages)', isInfraFailure(400, e400('thinking.type.disabled is not supported for this model. Use thinking.type.adaptive and output_config.effort')) === true);
+// batch 261 2 (ruled (a)): the bare phrase no longer pages — a customer-supplied input the API refuses is bad input.
+check('400 bare "is not supported" (customer input) → NOT infra (batch 261 2)', isInfraFailure(400, e400('Image format image/heic is not supported.')) === false);
 check('400 bad image → NOT infra (does not page)', isInfraFailure(400, e400('Could not process image')) === false);
 check('400 image too large → NOT infra (does not page)', isInfraFailure(400, e400('messages.0.content.1.image.source.base64: image exceeds 5 MB maximum: 6123456 bytes > 5242880 bytes')) === false);
 check('422 no plate → NOT infra; 404 / 500 / auth still infra (unchanged)', isInfraFailure(422, {}) === false && isInfraFailure(404, {}) === true
