@@ -635,7 +635,7 @@ export default function SalvagePage() {
             <div className="cancel-box">Payment cancelled — your photos are still saved. You can try again below.</div>
           )}
 
-          {/* batch 240 — a free report says what to do, in two steps, above the paste box. */}
+          {/* batch 240 — a free report says what to do, in three steps (batch 262), above the paste box. */}
           {freeReportToken && (
             <div data-free-steps style={{ background: 'var(--bg2)', border: '1.5px solid var(--orange)', borderRadius: 10, padding: '14px 18px', fontSize: 14, lineHeight: 1.5 }}>
               <div style={{ fontWeight: 700, marginBottom: 6 }}>{FREE_REPORT_STRINGS.freeStepsHeading}</div>

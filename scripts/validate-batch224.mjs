@@ -186,7 +186,7 @@ const isUsed = (r) => r.body?.ok === false && r.body.message === FREE_REPORT_STR
 // ── 4. strings, blocklist, page ──────────────────────────────────────────────────────────────────────
 console.log('\n── strings, blocklist, page ──');
 check('readySubject verbatim', FREE_REPORT_STRINGS.readySubject === 'Your free MotorQuoter salvage report is ready');
-check('readyBody verbatim', FREE_REPORT_STRINGS.readyBody === "Your free salvage assessment is waiting. Open the button below on whichever device has the auction photos. It works until you use it, so there's no rush. Paste the auction listing, add the photos, and you'll get the itemised repair, what the car is worth fixed, the auction fees and the most you can bid to break even.");
+check('readyBody verbatim', FREE_REPORT_STRINGS.readyBody === "Your free salvage assessment is waiting. Open the button below on whichever device has the auction photos. It works until you use it, so there's no rush. Paste the auction listing, type the reg, add the photos, and you'll get the itemised repair, what the car is worth fixed, the auction fees and the most you can bid to break even.");
 check('readyButton verbatim', FREE_REPORT_STRINGS.readyButton === 'Start my free report');
 check('readyOnPage verbatim', FREE_REPORT_STRINGS.readyOnPage === "We've emailed you this link too. If you close this page, open that email and tap the button again. Your free report stays there until you use it.");
 check('dreameg.com blocked (set)', DISPOSABLE_DOMAINS.has('dreameg.com'));

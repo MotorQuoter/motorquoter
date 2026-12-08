@@ -26,14 +26,14 @@ export const FREE_REPORT_STRINGS = {
   howHeading:   'How it works',
   howSteps: [
     'Enter your email and tap Start.',
-    "Paste the auction's description page (Copart, IAA, BCA, Manheim - any auction site) and add the lot's photos.",
+    "Paste the auction's description page (Copart, IAA, BCA, Manheim - any auction site), type the reg and add the lot's photos.", // batch 262
     "Get the repair cost, what it's worth fixed, the auction fees and the most you can bid to break even.",
   ],
   howDevice:    "Photos are easiest from a computer - we email you the link so you can finish there.",
   exampleLabel: "Here's a real report:",
   // batch 240 — /salvage while a free-report token is held: the box at the top of the form.
-  freeStepsHeading: 'Your free report - two steps',
-  freeSteps: ['1. Paste the whole auction listing page.', "2. Add the lot's photos."], // batch 241 — any auction site
+  freeStepsHeading: 'Your free report - three steps', // batch 262 — the Registration box is required (batch 261 1)
+  freeSteps: ['1. Paste the whole auction listing page.', '2. Type the reg as shown on the auction page.', "3. Add the lot's photos."], // batch 241 — any auction site
   freeStepsThen: 'Then tap Get my free assessment.',
   consent:      'Send me occasional salvage buying tips and MotorQuoter updates. You can unsubscribe at any time.',
   // legacy - confirm step dropped batch 236 (verify/route.js still serves links already sent)
@@ -46,7 +46,7 @@ export const FREE_REPORT_STRINGS = {
   // batch 224 — the "your free report is ready" email (sent on confirm, and again when an unused address asks
   // again) and the line under the submit button. Code-owned, verbatim from the brief.
   readySubject: 'Your free MotorQuoter salvage report is ready',
-  readyBody:    "Your free salvage assessment is waiting. Open the button below on whichever device has the auction photos. It works until you use it, so there's no rush. Paste the auction listing, add the photos, and you'll get the itemised repair, what the car is worth fixed, the auction fees and the most you can bid to break even.",
+  readyBody:    "Your free salvage assessment is waiting. Open the button below on whichever device has the auction photos. It works until you use it, so there's no rush. Paste the auction listing, type the reg, add the photos, and you'll get the itemised repair, what the car is worth fixed, the auction fees and the most you can bid to break even.",
   readyButton:  'Start my free report',
   readyOnPage:  "We've emailed you this link too. If you close this page, open that email and tap the button again. Your free report stays there until you use it.",
   // batch 225 — why a link failed, and a used free report. alreadyUsed takes the price from PRICING (never a literal).
