@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { carryForwardNotes } from '@/lib/copartNotes.mjs';   // batch 202
 import { checkUploadedPhotos, PHOTOS_NOT_UPLOADED_MESSAGE } from '@/lib/photoPaths.mjs';   // batch 269 1
+import { RERUN_SUBMITTED_MARKER } from '@/lib/rerunSnapshot.mjs';   // batch 271 2
 
 export const maxDuration = 300;
 
@@ -85,6 +86,9 @@ export async function POST(request) {
         // notes and new text replaces them (lib/copartNotes.mjs carryForwardNotes).
         copartNotes: carryForwardNotes(session.vehicle_details?.copartNotes, vehicleDetails?.copartNotes),
         ...(session.vehicle_details?.promoToken && { promoToken: session.vehicle_details.promoToken }),
+        // batch 271 2: the re-run was SUBMITTED (photos + details) — the assess GET runs it. Without this stamp a 'pending' row
+        // holding a snapshot is an abandoned re-run and gets its report back instead (lib/rerunSnapshot.mjs isAbandonedRerun).
+        [RERUN_SUBMITTED_MARKER]: new Date().toISOString(),
       },
       market: market || 'GB',
       assessment: null,

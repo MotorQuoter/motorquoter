@@ -52,6 +52,7 @@ import { applyFogBumperRule, completenessFlagsFor, frontImpactIsOneCorner } from
 import { dropCategorySentences } from '@/lib/categoryProse.mjs';   // batch 247 B2(ii)
 import { categoryMarkerLine } from '@/lib/categoryMarker.mjs';     // batch 247 B2 ruling 2
 import { dropV5Sentences } from '@/lib/v5Prose.mjs';                // batch 247 B3 ruling 1
+import { isAbandonedRerun, RERUN_ABANDONED_CAUSE } from '@/lib/rerunSnapshot.mjs';   // batch 271 2
 import { isPastPhotoWindow } from '@/lib/photoWindow.mjs';   // batch 271 1: delivered replies say whether a re-run is still possible
 import { isRunDead, isSettling, settleDeadRun, runStartStamp, clearRunMarkers, isDeliveredRerun, restoreDeliveredReport } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B; batch 270 2
 import { newRunFacts, runWithFacts, markPhase, recordCall, summariseRunFacts, forBuyer } from '@/lib/runFacts.mjs';   // batch 252 A2
@@ -3471,6 +3472,14 @@ export async function GET(request) {
     const r = await restoreDeliveredReport({ row, cause, claimRestore: _claimRestore, fromStatus, salvageId });
     return r ? NextResponse.json(r.body, { status: r.http }) : null;
   };
+  // batch 271 2 (BATCH 270 flag 3): a re-run that was started but never submitted (lib/rerunSnapshot.mjs isAbandonedRerun) gets
+  // its report back BEFORE any claim — no 'processing' write, no model call, no refund — instead of a new assessment on the
+  // original photos the buyer did not ask for. The re-run is given back. Filter: status 'pending', assessment IS NULL.
+  const _restoreAbandoned = async (row) => {
+    if (!isAbandonedRerun(row)) return null;
+    console.warn(`[RERUN ABANDONED] salvageId=${salvageId} — re-run started but never submitted; report put back, no run`);
+    return _restoreRerun(row, RERUN_ABANDONED_CAUSE, 'pending');
+  };
 
   try {
     // CB4 / batch 252 A1+B: whether a 'processing' row is a dead run is decided by lib/runLifecycle.mjs isRunDead — the
@@ -3511,7 +3520,7 @@ export async function GET(request) {
     if (promoToken) {
       ({ data: tokenCheck } = await supabase
         .from('salvage_sessions')
-        .select('vehicle_details')
+        .select('vehicle_details, status, assessment, prior_assessment, rerun_count, market, created_at, images_purged_at')   // batch 271 2: + what isAbandonedRerun / the restore read
         .eq('id', salvageId)
         .single());
       if (!tokenCheck || tokenCheck.vehicle_details?.promoToken !== promoToken) {
@@ -3536,6 +3545,9 @@ export async function GET(request) {
     }
 
     if (promoToken) {
+      // batch 271 2: an abandoned re-run is put back before the promo claim below can turn it into a run.
+      const _abandoned = await _restoreAbandoned(tokenCheck);
+      if (_abandoned) return _abandoned;
       // batch 260 5: the promo run-start stamp is written IN the claim (same update), so no moment exists where a 'processing'
       // promo row carries an earlier run's _runProgress.startedAt (isRunDead would call a live run dead). The claim's
       // vehicle_details are the row's own (read by tokenCheck above), dead-run markers cleared (batch 260 3).
@@ -3602,6 +3614,12 @@ export async function GET(request) {
         photosExpired: isPastPhotoWindow(check),   // batch 271 1
         bregoData: vd.bregoValuation ?? null,
       });
+    }
+
+    // batch 271 2: an abandoned re-run (paid) is put back here — after the stored-report return, before any claim.
+    {
+      const _abandoned = await _restoreAbandoned(check);
+      if (_abandoned) return _abandoned;
     }
 
     // CB4: stale-lock recovery — hard Vercel kills (maxDuration, 800 s since batch 252) bypass catch,

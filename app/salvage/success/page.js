@@ -21,7 +21,7 @@ import { VENDOR_SUFFIX_MAP } from '@/lib/coreSlots';
 import { NOTES_HEADING, NOTES_SOURCE_LINE, NOTES_NOT_COSTED } from '@/lib/copartNotes.mjs';   // batch 202
 import { REPAIR_FIGURE_FOOTER } from '@/config/reportFooter.mjs';
 import { fmtCopartErv } from '@/lib/copartErv.mjs';
-import { RERUN_RESTORED_MESSAGE, RERUN_FAILED_MARKER } from '@/lib/rerunSnapshot.mjs';   // batch 270 3
+import { rerunNoteFor, RERUN_FAILED_MARKER } from '@/lib/rerunSnapshot.mjs';   // batch 270 3; batch 271 2: note by cause
 import { PHOTO_WINDOW_NOTE } from '@/lib/photoWindow.mjs';   // batch 271 1: the retention note, one owner
 import { nextPollAction, shouldPoll, POLL_INTERVAL_MS, MAX_POLLS } from '@/lib/assessPoll.mjs';   // batch 253 A2
 
@@ -218,7 +218,7 @@ export default function SalvageSuccessPage() {
       setBregoData(data.bregoData || null);
       // batch 270 3: the restore reply (restored:true) and every later load of that report (assess GET / status poll — the
       // row carries vehicle_details._rerunFailed until a new re-run starts) show the note above the report.
-      setRerunNotice(data.restored === true || data.vehicleDetails?.[RERUN_FAILED_MARKER] ? (data.notice || RERUN_RESTORED_MESSAGE) : '');
+      setRerunNotice(data.restored === true || data.vehicleDetails?.[RERUN_FAILED_MARKER] ? (data.notice || rerunNoteFor(data.vehicleDetails?.[RERUN_FAILED_MARKER])) : '');
       setStatus('success');
       loadEditLayer(data.assessment);   // buyer ledger edits — off the critical render path
   };

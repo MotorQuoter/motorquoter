@@ -90,3 +90,112 @@ test('1 every delivered reply carries photosExpired (assess GET paid + promo, st
   assert.match(page, /if \(res\.status === 410\) \{ setPhotosExpired\(true\); return; \}/, 'a refused re-run keeps the report, drops the button');
   assert.match(page, /className="btn-new" onClick=\{\(\) => router\.push\('\/salvage'\)\}/, 'New Assessment stays');
 });
+
+// ── 2: an abandoned re-run puts the report back instead of running ────────────────────────────────────────────────────────
+const { RERUN_ABANDONED_MESSAGE, RERUN_SUBMITTED_MARKER, RERUN_FAILED_MARKER, isAbandonedRerun } = await import('../lib/rerunSnapshot.mjs');
+const { nextPollAction } = await import('../lib/assessPoll.mjs');
+const claimWrites = (st) => st.writes.filter((w) => w.patch?.status === 'processing');
+const refundCreates = (st) => st.stripeCalls.filter((c) => c[0] === 'refunds.create').length;
+
+// start a re-run the way the page does (rerun POST), and stop there — the buyer never submits the form
+async function startOnly({ promo = false } = {}) {
+  const st = stub(delivered({ promo }), { refundCreate: 'ok' });
+  const before = structuredClone(st.row);
+  const { out } = await post(rerunPOST, { salvage_id: SID, ...(promo ? PROMO : PAID) });
+  assert.equal(out.body.success, true);
+  st.writes.length = 0; st.stripeCalls.length = 0; netCalls.length = 0;
+  return { st, before, cred: promo ? PROMO : PAID };
+}
+function assertPutBack(st, before) {
+  const after = structuredClone(st.row);
+  assert.equal(after.vehicle_details[RERUN_FAILED_MARKER]?.cause, 'rerun-abandoned');
+  delete after.vehicle_details[RERUN_FAILED_MARKER];
+  assert.deepEqual(after, before, 'the delivered row, whole (re-run given back)');
+  assert.deepEqual(claimWrites(st), [], 'no claim written');
+  assert.equal(refundCreates(st), 0, 'no refund');
+  assert.deepEqual(netCalls, [], 'no model / network call');
+}
+
+test('2 abandoned PAID re-run, success page reloaded → report put back, re-run given back, the "not started" note; no claim, no model, no refund', async () => {
+  const { st, before, cred } = await startOnly();
+  assert.equal(isAbandonedRerun(st.row), true);
+  const { out: res, logs } = await get(cred);
+  assert.equal(res.init?.status ?? 200, 200);
+  assert.equal(res.body.restored, true);
+  assert.equal(res.body.notice, 'Your re-run was not started. Your original report is shown below and your free re-run is still available.');
+  assert.equal(res.body.notice, RERUN_ABANDONED_MESSAGE);
+  assert.deepEqual(res.body.assessment, ORIGINAL); assert.equal(res.body.rerunCount, 0); assert.equal(res.body.photosExpired, false);
+  assert.ok(logs.some((l) => l.includes('[RERUN ABANDONED]')));
+  assertPutBack(st, before);
+  assert.deepEqual(st.stripeCalls.map((c) => c[0]), ['checkout.sessions.retrieve'], 'only the payment check every paid GET makes');
+  const { out: again } = await get(cred);
+  assert.deepEqual(again.body.assessment, ORIGINAL, 'a second reload shows the report');
+  assert.equal(statusReply(st.row).body.status, 'complete');
+});
+
+test('2 abandoned PROMO re-run → put back before the promo claim, 0 Stripe calls', async () => {
+  const { st, before, cred } = await startOnly({ promo: true });
+  const { out: res } = await get(cred);
+  assert.equal(res.body.restored, true); assert.equal(res.body.notice, RERUN_ABANDONED_MESSAGE);
+  assertPutBack(st, before);
+  assert.equal(st.stripeCalls.length, 0);
+});
+
+test('2 status poll on an abandoned re-run → "rerun-abandoned" (not processing / failed) → the page asks the GET once', async () => {
+  const { st } = await startOnly();
+  const r = statusReply(st.row);
+  assert.deepEqual(r.body, { status: 'rerun-abandoned' });
+  assert.equal(nextPollAction(r.body), 'reassess');
+  assert.equal(st.writes.length, 0, 'the status decision writes nothing');
+  assert.match(readFileSync('app/api/salvage/status/route.js', 'utf8'), /images_purged_at, prior_assessment'\)/, 'the status route reads the snapshot');
+});
+
+test('2 SUBMITTED re-run → runs as today: marker stamped by rerun-submit, the claim is written, it goes on to fetch the photos', async () => {
+  const { st, cred } = await startOnly();
+  const { out: sub } = await post(rerunSubmitPOST, { salvage_id: SID, ...cred, vehicleDetails: { vrm: 'RR271' }, imagePaths: [`${NEW}/0.jpg`], market: 'GB' });
+  assert.equal(sub.body.salvage_id, SID);
+  assert.ok(Number.isFinite(Date.parse(st.row.vehicle_details[RERUN_SUBMITTED_MARKER])), 'rerun-submit stamped the marker in its one write');
+  assert.equal(isAbandonedRerun(st.row), false);
+  st.storage.clear();   // the stub's normal stop: the photos are not there → batch 270 photos-failed restore
+  const { out: res } = await get(cred);
+  assert.equal(claimWrites(st).length, 1, 'the run was claimed (processing)');
+  assert.ok(st.storageCalls.some((c) => c[0] === 'download'), 'and went on to fetch the photos');
+  assert.equal(res.body.restored, true); assert.equal(st.row.vehicle_details[RERUN_FAILED_MARKER].cause, 'photos-failed');
+});
+
+test('2 a refused rerun-submit (photos not uploaded) leaves the re-run unsubmitted → a reload puts the report back', async () => {
+  const { st, before, cred } = await startOnly();
+  const { out: sub } = await post(rerunSubmitPOST, { salvage_id: SID, ...cred, imagePaths: [`${NEW}/7.jpg`] });
+  assert.equal(sub.init?.status, 400);
+  const { out: res } = await get(cred);
+  assert.equal(res.body.restored, true); assertPutBack(st, before);
+});
+
+test('2 a FIRST run (no snapshot, pending) is unchanged: it is claimed and runs', async () => {
+  const st = stub({ ...delivered(), status: 'pending', assessment: null, rerun_count: 0, prior_assessment: null, image_paths: [`${NEW}/0.jpg`] });
+  st.storage.clear();
+  await get(PAID);
+  assert.equal(claimWrites(st).length, 1); assert.equal(isAbandonedRerun({ ...st.row, status: 'pending' }), false);
+});
+
+test('2 an OLDER row (bare prior_assessment, pending, no marker) is not judged abandoned: it is claimed and runs, as before batch 271', async () => {
+  const st = stub({ ...delivered(), status: 'pending', assessment: null, rerun_count: 1, prior_assessment: structuredClone(ORIGINAL), image_paths: [`${OLD}/0.jpg`] });
+  st.storage.clear();
+  const { out: res } = await get(PAID);
+  assert.equal(claimWrites(st).length, 1, 'claimed — a new assessment starts (no marker / no snapshot to judge by)');
+  assert.equal(res.body.restored, true, 'and if it then fails, batch 270 restores the bare report');
+});
+
+test('2 a new re-run clears the submitted marker with the other re-run markers (row and snapshot)', async () => {
+  const st = stub({ ...delivered(), vehicle_details: { vrm: 'RR271', [RERUN_SUBMITTED_MARKER]: ago(1), [RERUN_FAILED_MARKER]: { at: ago(1), cause: 'error' } } });
+  const { out } = await post(rerunPOST, { salvage_id: SID, ...PAID });
+  assert.equal(out.body.success, true);
+  assert.equal(st.row.vehicle_details[RERUN_SUBMITTED_MARKER], undefined); assert.equal(st.row.vehicle_details[RERUN_FAILED_MARKER], undefined);
+  assert.equal(st.row.prior_assessment.vehicle_details[RERUN_SUBMITTED_MARKER], undefined);
+  assert.equal(isAbandonedRerun(st.row), true, 'until rerun-submit stamps it again');
+});
+
+test('2 page: the note follows the cause (abandoned vs failed)', () => {
+  const page = readFileSync('app/salvage/success/page.js', 'utf8');
+  assert.match(page, /setRerunNotice\(data\.restored === true \|\| data\.vehicleDetails\?\.\[RERUN_FAILED_MARKER\] \? \(data\.notice \|\| rerunNoteFor\(data\.vehicleDetails\?\.\[RERUN_FAILED_MARKER\]\)\) : ''\);/);
+});

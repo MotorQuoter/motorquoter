@@ -21,7 +21,7 @@ export async function GET(request) {
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
   const { data: row, error } = await supabase
     .from('salvage_sessions')
-    .select('status, assessment, vehicle_details, market, rerun_count, stripe_session_id, created_at, images_purged_at')   // batch 271 1: + the photo window
+    .select('status, assessment, vehicle_details, market, rerun_count, stripe_session_id, created_at, images_purged_at, prior_assessment')   // batch 271 1: + the photo window; 2: + the re-run snapshot
     .eq('id', salvageId)
     .single();
   if (error || !row) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
