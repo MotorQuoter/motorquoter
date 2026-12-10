@@ -21,6 +21,7 @@ import { VENDOR_SUFFIX_MAP } from '@/lib/coreSlots';
 import { NOTES_HEADING, NOTES_SOURCE_LINE, NOTES_NOT_COSTED } from '@/lib/copartNotes.mjs';   // batch 202
 import { REPAIR_FIGURE_FOOTER } from '@/config/reportFooter.mjs';
 import { fmtCopartErv } from '@/lib/copartErv.mjs';
+import { RERUN_RESTORED_MESSAGE, RERUN_FAILED_MARKER } from '@/lib/rerunSnapshot.mjs';   // batch 270 3
 import { nextPollAction, shouldPoll, POLL_INTERVAL_MS, MAX_POLLS } from '@/lib/assessPoll.mjs';   // batch 253 A2
 
 const LOADING_MESSAGES = [
@@ -134,6 +135,7 @@ export default function SalvageSuccessPage() {
   const [bregoData, setBregoData] = useState(null);
   const [rerunLimitReached, setRerunLimitReached] = useState(false);
   const [overloadedMessage, setOverloadedMessage] = useState('');
+  const [rerunNotice, setRerunNotice] = useState('');   // batch 270 3: a failed re-run gave the original report back
   const [refunded, setRefunded] = useState(false);   // batch 140 W4: a refunded charge is never offered a retry
   const [bodyTypeSelect, setBodyTypeSelect] = useState('');
   const [bookingLine, setBookingLine] = useState(null);   // 4f C-6 booking reminder (computed off-render — impure now/log)
@@ -211,6 +213,9 @@ export default function SalvageSuccessPage() {
       setMarket(data.market || 'GB');
       setRerunCount(data.rerunCount ?? 0);
       setBregoData(data.bregoData || null);
+      // batch 270 3: the restore reply (restored:true) and every later load of that report (assess GET / status poll — the
+      // row carries vehicle_details._rerunFailed until a new re-run starts) show the note above the report.
+      setRerunNotice(data.restored === true || data.vehicleDetails?.[RERUN_FAILED_MARKER] ? (data.notice || RERUN_RESTORED_MESSAGE) : '');
       setStatus('success');
       loadEditLayer(data.assessment);   // buyer ledger edits — off the critical render path
   };
@@ -717,6 +722,11 @@ export default function SalvageSuccessPage() {
 
         {status === 'success' && assessment && (
           <>
+            {rerunNotice && (
+              <div className="rerun-failed-note" role="status" style={{ margin: '0 0 14px', padding: '10px 14px', borderRadius: 8, border: '1px solid var(--orange, #f05a1a)', fontSize: 14, lineHeight: 1.45 }}>
+                {rerunNotice}
+              </div>
+            )}
             <div className="result-header">
               <p className="result-eyebrow">Damage Assessment Report</p>
               <div className="result-id">{identifier}</div>
