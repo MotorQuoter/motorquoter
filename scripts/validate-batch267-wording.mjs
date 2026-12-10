@@ -74,3 +74,47 @@ test('YN19LKJ checklist: the floored wing still seeds the generic line (the seed
     assert.match(out, /^2\. Show Front wing close-up — condition could not be confirmed from the listing photographs\.$/m);
   } finally { console.log = quiet; }
 });
+
+// ── batch 267 3: "Radiator pack" repeated after "radiator and condenser" (BATCH 266 item 2) ──────────────────────────────
+// YN19LKJ items 3 and 4 verbatim (preview row 8ef67953…), and its stored RADIATOR_PACK / beam flags.
+const FOCUS_ITEMS = [
+  '1. Attempt engine start.',
+  '2. Open the bonnet (confirm whether it releases and latches) and show the slam panel, the headlamp mounting panel and the top of the inner wing behind the damaged front corner.',
+  '3. Show the radiator and condenser from above and through the gap over the bumper. Check for a bent core, pushed-back pack or coolant staining.',
+  '4. Show the chassis leg and crash beam behind the damaged front corner from below, plus the undertray, for deformation.',
+].join('\n');
+const seed = (text, flags) => { const q = console.log; console.log = () => {}; try { return seedChecklistFromFlags(text, flags, {}); } finally { console.log = q; } };
+
+test('YN19LKJ: the generic "Radiator pack" line is not added after item 3 "radiator and condenser"; the beam keeps its own line', () => {
+  const flags = [
+    { zone: 'front', reason: 'not clear from the listing photographs — condition unconfirmed; ask for it on the WhatsApp inspection before bidding', weight: 'medium', panelId: 'RADIATOR_PACK', partName: 'Radiator pack', _amalgNotVisible: true },
+    { zone: 'front', reason: 'The bumper reinforcement cannot be seen behind the bumper. It is not in the repair total. Check it on inspection.', weight: 'medium', panelId: 'FRONT_BUMPER_REINFORCEMENT', partName: 'Bumper reinforcement', _amalgNotVisible: true },
+  ];
+  const out = seed(FOCUS_ITEMS, flags);
+  assert.doesNotMatch(out, /Radiator pack close-up/);
+  assert.match(out, /^5\. The bumper reinforcement cannot be seen behind the bumper\. It is not in the repair total\. Check it on inspection\.$/m, 'own-words beam line kept (and numbered 5, not 6)');
+});
+
+test('without the synonym (no radiator words), the generic radiator line is still added', () => {
+  const out = seed('1. Attempt engine start.', [{ weight: 'medium', panelId: 'RADIATOR_PACK', partName: 'Radiator pack', _amalgNotVisible: true }]);
+  assert.match(out, /^2\. Show Radiator pack close-up — not clear from the listing photographs; condition unconfirmed\.$/m);
+});
+
+test('own-words seeds are never removed by a synonym (synonym present, panel name absent): aperture radiator line, disputed battery line', () => {
+  // the name phrase-match (parts.mjs Rule 3 fallback, pre-existing) is not involved: neither "radiator pack" nor "ev battery zone" is in the text
+  const text = ['1. Show the radiator and condenser faces.', '2. Show the high-voltage battery casing from below.'].join('\n');
+  const out = seed(text, [
+    { weight: 'medium', panelId: 'RADIATOR_PACK', partName: 'Radiator pack', _amalgAperture: true, reason: 'Front bumper displaced on this corner; the radiator pack behind it cannot be reliably assessed from the photographs.' },
+    { weight: 'medium', panelId: 'EV_BATTERY_ZONE', partName: 'EV battery zone', _amalgDisagree: true },
+  ]);
+  assert.match(out, /^3\. Front bumper displaced on this corner; the radiator pack behind it cannot be reliably assessed/m, 'aperture own words kept');
+  assert.match(out, /^4\. Photos disagree on the EV battery zone/m, 'disputed line kept');
+});
+
+test('every generic branch honours the synonym (not-visible, gate, high, low, default)', () => {
+  const text = '1. Show the high-voltage battery casing from below.';
+  for (const f of [{ _amalgNotVisible: true }, { _gateGenerated: true }, { weight: 'high' }, { weight: 'low' }, { weight: 'medium' }]) {
+    const out = seed(text, [{ panelId: 'EV_BATTERY_ZONE', partName: 'EV battery zone', ...f }]);
+    assert.doesNotMatch(out, /EV battery zone close-up/, JSON.stringify(f));
+  }
+});
