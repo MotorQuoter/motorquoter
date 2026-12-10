@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { buildRerunSnapshot } from '@/lib/rerunSnapshot.mjs';   // batch 270 1
 
 export const maxDuration = 300;
 
@@ -27,7 +28,7 @@ export async function POST(request) {
 
   const { data, error } = await supabase
     .from('salvage_sessions')
-    .select('rerun_count, assessment, stripe_session_id, vehicle_details')
+    .select('rerun_count, assessment, stripe_session_id, vehicle_details, image_paths, market, status, prior_assessment')   // batch 270 1: + the delivered state
     .eq('id', salvage_id)
     .single();
 
@@ -49,7 +50,10 @@ export async function POST(request) {
   // Guard: if the current assessment is null (e.g. a prior aborted re-run left it blank), do NOT
   // overwrite an already-populated prior_assessment with null — keep the last good report.
   const update = { assessment: null, status: 'pending', rerun_count: currentCount + 1 };
-  if (data.assessment != null) update.prior_assessment = data.assessment;
+  // batch 270 1: prior_assessment now carries the WHOLE delivered state (lib/rerunSnapshot.mjs — the one owner of the shape:
+  // report, vehicle_details, image_paths, market, status, the earlier prior_assessment), written in this same update, so any
+  // failed re-run can put the row back exactly as it was (lib/runLifecycle.mjs restoreDeliveredReport).
+  if (data.assessment != null) update.prior_assessment = buildRerunSnapshot(data);
 
   // batch 136 task E: the re-run save is CHECKED. Before this batch the result was never read — a failed write still
   // answered { success: true } and sent the buyer to the re-run form against a session that had not been reset.
