@@ -6506,7 +6506,7 @@ async function _runAssessmentBody({ images, vd, market, roiTier }) {
       }
       // batch 252 D1: the raw disagree flags read the one sentence, written once here (after aperture + Q4, before the reads).
       for (const d of rewordDisputedFlags([assessment._flaggedParts, coreObs.flaggedParts])) console.log(`[DISPUTED LINE] ${d.panelId} (${d.partName}) → the one disputed-panel sentence (batch 252 D1)`);
-      const _z2 = reconcileFlagMoneyWording([...(assessment._flaggedParts || []), ...(coreObs.flaggedParts || [])], gatedParts);
+      const _z2 = reconcileFlagMoneyWording([...(assessment._flaggedParts || []), ...(coreObs.flaggedParts || [])], gatedParts, assessment._pvVotes);   // batch 267 2
       for (const r of _z2) console.log(`[FLAG MONEY WORDING] ${r.panelId} is costed — no-cost reason rewritten ("${r.from.slice(0, 50)}…")`);
       if (_z2.length === 0) console.log('[FLAG MONEY WORDING] no costed panel carried a no-cost reason');
     }
