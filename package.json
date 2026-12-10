@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/validate-panel-enum.mjs",
+    "prebuild": "node scripts/validate-panel-enum.mjs && node scripts/validate-no-undef.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -29,6 +29,7 @@
     "@tailwindcss/postcss": "^4",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
+    "globals": "^14.0.0",
     "tailwindcss": "^4"
   }
 }
