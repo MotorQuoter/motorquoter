@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { carryForwardNotes } from '@/lib/copartNotes.mjs';   // batch 202
+import { checkUploadedPhotos, PHOTOS_NOT_UPLOADED_MESSAGE } from '@/lib/photoPaths.mjs';   // batch 269 1
 
 export const maxDuration = 300;
 
@@ -57,6 +58,16 @@ export async function POST(request) {
   if (session.status !== 'pending') {
     return NextResponse.json({ error: 'Re-run already used for this assessment' }, { status: 409 });
   }
+
+  // batch 269 1 (BATCH 267 flag 3): the re-run's photos get the same check as checkout / promo-checkout (lib/photoPaths.mjs,
+  // the one owner) BEFORE the only write below — a refused re-run writes nothing: image_paths, vehicle_details, status and the
+  // re-run count (consumed earlier by /api/salvage/rerun) are all left as they are. A storage-list error is allowed and logged.
+  const _photos = await checkUploadedPhotos(supabase, imagePaths);
+  if (!_photos.ok) {
+    console.warn(`[RERUN-SUBMIT][PHOTOS] refused — badShape=${JSON.stringify(_photos.badShape)} missing=${JSON.stringify(_photos.missing)}`);
+    return NextResponse.json({ error: PHOTOS_NOT_UPLOADED_MESSAGE }, { status: 400 });
+  }
+  if (_photos.checkFailed) console.error(`[RERUN-SUBMIT][PHOTOS] storage check failed — run allowed: ${_photos.checkFailed}`);
 
   const isPromo  = !!session.vehicle_details?.promoToken;
 
