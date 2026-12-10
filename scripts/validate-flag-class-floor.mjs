@@ -157,7 +157,7 @@ ok('Z2: the shipped no-cost reasons were read from route.js', [UNCORROBORATED, R
   const ledger = route.indexOf('assessment._reconciledParts = gatedParts;');
   ok('Z2: route calls the owner once', call > 0 && route.indexOf('reconcileFlagMoneyWording([', call + 1) === -1);
   ok('Z2: after the ledger is final, before the damage cards', ledger > 0 && ledger < call && call < cards);
-  ok('Z2: over BOTH flag lists', /reconcileFlagMoneyWording\(\[\.\.\.\(assessment\._flaggedParts \|\| \[\]\), \.\.\.\(coreObs\.flaggedParts \|\| \[\]\)\], gatedParts\)/.test(route));
+  ok('Z2: over BOTH flag lists', /reconcileFlagMoneyWording\(\[\.\.\.\(assessment\._flaggedParts \|\| \[\]\), \.\.\.\(coreObs\.flaggedParts \|\| \[\]\)\], gatedParts, assessment\._pvVotes\)/.test(route));   // batch 267 2: + _pvVotes (multi-instance floored flags keep their words)
 }
 
 // ── Rulings pinned (batch 152) ──────────────────────────────────────────────────────────────────────

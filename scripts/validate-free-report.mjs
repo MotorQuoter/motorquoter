@@ -100,6 +100,8 @@ globalThis.fetch = async (input, init = {}) => {
     }
   }
   if (t === 'salvage_sessions' && m === 'POST') return one([{ id: 'sess-1' }]);
+  // batch 267 1a: promo-checkout lists the lot's folder in lot-images before any consume — the one photo is stored
+  if (url.pathname === '/storage/v1/object/list/lot-images' && m === 'POST') return json([{ name: '0.jpg' }]);
   throw new Error(`unexpected fetch ${m} ${url.href}`);
 };
 const errs = []; const origErr = console.error; console.error = (...a) => { errs.push(a.join(' ')); };
@@ -193,7 +195,7 @@ console.log('\n── batch 240: say what to do, email box first; free route hid
 
 console.log('\n── batch 236: run cap + alert (promo-checkout) ──');
 const coReq = (tok) => new Request('https://app.test/api/salvage/promo-checkout', { method: 'POST', body: JSON.stringify({
-  free_report_token: tok, imagePaths: ['a.jpg'], market: 'GB', vehicleDetails: { typeApproval: 'M1', vrm: 'AB12CDE', lotNumber: '123' } }) });
+  free_report_token: tok, imagePaths: ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/0.jpg'],   /* batch 267 1a: an upload path (was 'a.jpg') */ market: 'GB', vehicleDetails: { typeApproval: 'M1', vrm: 'AB12CDE', lotNumber: '123' } }) });
 const recent = (n) => Array.from({ length: n }, (_, i) => ({ email_normalised: `u${i}@b.co`, token: `old${i}`, consumed_at: new Date(Date.now() - 3600e3).toISOString() }));
 const withT = (n, extra = {}) => reset({ tokens: [...recent(n), { email_normalised: 't@b.co', token: 'T', consumed_at: null,
   utm_source: 'meta', utm_medium: 'paid', utm_campaign: 'salvage_short_test', ...extra }] });
