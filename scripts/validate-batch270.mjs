@@ -236,4 +236,17 @@ test('3 page: a 200 restore reply goes to showReport (the report, not the error 
   assert.match(page, /rerunCount !== null && rerunCount < 1 \? \(\s*<button className="btn-rerun" onClick=\{handleRerun\}>/, 'Re-run button at count 0');
 });
 
+test('4 a new re-run after a restore clears the note (row and snapshot), and the restored row can re-run (count 0)', async () => {
+  const { cred } = await startRerun();
+  globalThis.__routeStub.storage.delete(newPaths[2]);
+  await get(cred);
+  const st = globalThis.__routeStub;
+  assert.ok(st.row.vehicle_details[RERUN_FAILED_MARKER]);
+  const { out: r1 } = await post(rerunPOST, { salvage_id: SID, ...cred });
+  assert.equal(r1.body.success, true);
+  assert.equal(st.row.vehicle_details[RERUN_FAILED_MARKER], undefined, 'row cleared');
+  assert.equal(readRerunSnapshot(st.row.prior_assessment).vehicle_details[RERUN_FAILED_MARKER], undefined, 'snapshot clean');
+  assert.equal(st.row.rerun_count, 1);
+});
+
 test('no network / model / supplier call anywhere in this file', () => { assert.deepEqual(netCalls, []); });

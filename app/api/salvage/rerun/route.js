@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { buildRerunSnapshot } from '@/lib/rerunSnapshot.mjs';   // batch 270 1
+import { buildRerunSnapshot, withoutRerunFailed, RERUN_FAILED_MARKER } from '@/lib/rerunSnapshot.mjs';   // batch 270 1
 
 export const maxDuration = 300;
 
@@ -54,6 +54,8 @@ export async function POST(request) {
   // report, vehicle_details, image_paths, market, status, the earlier prior_assessment), written in this same update, so any
   // failed re-run can put the row back exactly as it was (lib/runLifecycle.mjs restoreDeliveredReport).
   if (data.assessment != null) update.prior_assessment = buildRerunSnapshot(data);
+  // batch 270 4: a new re-run clears the "re-run did not complete" note left by an earlier failed one.
+  if (data.vehicle_details && RERUN_FAILED_MARKER in data.vehicle_details) update.vehicle_details = withoutRerunFailed(data.vehicle_details);
 
   // batch 136 task E: the re-run save is CHECKED. Before this batch the result was never read — a failed write still
   // answered { success: true } and sent the buyer to the re-run form against a session that had not been reset.
