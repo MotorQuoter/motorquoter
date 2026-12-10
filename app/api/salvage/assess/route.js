@@ -52,7 +52,7 @@ import { applyFogBumperRule, completenessFlagsFor, frontImpactIsOneCorner } from
 import { dropCategorySentences } from '@/lib/categoryProse.mjs';   // batch 247 B2(ii)
 import { categoryMarkerLine } from '@/lib/categoryMarker.mjs';     // batch 247 B2 ruling 2
 import { dropV5Sentences } from '@/lib/v5Prose.mjs';                // batch 247 B3 ruling 1
-import { isRunDead, isSettling, settleDeadRun, runStartStamp, clearRunMarkers } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B
+import { isRunDead, isSettling, settleDeadRun, runStartStamp, clearRunMarkers, isDeliveredRerun, restoreDeliveredReport } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B; batch 270 2
 import { newRunFacts, runWithFacts, markPhase, recordCall, summariseRunFacts, forBuyer } from '@/lib/runFacts.mjs';   // batch 252 A2
 // ── Body-class resolution ──────────────────────────────────────────────────────
 // Keyword set from 270-session string enumeration (25 Jun 2026).
@@ -3453,6 +3453,23 @@ export async function GET(request) {
   }
 
   const supabase = getSupabase();
+  // batch 270 2: the row a run was claimed for (set right after the paid claim / the promo claim's read). The generic catch
+  // uses it to put a failed RE-RUN of a delivered report back (restoreDeliveredReport); null before the claim.
+  let _runRow = null;
+  // batch 270 2: the ONE guarded restore write (lib/runLifecycle.mjs restoreDeliveredReport owns the patch): filtered on the
+  // expected status AND assessment IS NULL, so it can never write over a report or a newer run.
+  const _claimRestore = async (patch, fromStatus = 'processing') => {
+    const { data, error } = await supabase.from('salvage_sessions').update(patch)
+      .eq('id', salvageId).eq('status', fromStatus).is('assessment', null).select('id');
+    if (error) console.error(`[RERUN RESTORE] write failed salvageId=${salvageId} error=${JSON.stringify(error)}`);
+    return Array.isArray(data) && data.length > 0;
+  };
+  // null = not a re-run with a delivered report to put back (the exit keeps its own path); else the NextResponse to send.
+  const _restoreRerun = async (row, cause, fromStatus = 'processing') => {
+    if (!row || !isDeliveredRerun(row)) return null;
+    const r = await restoreDeliveredReport({ row, cause, claimRestore: _claimRestore, fromStatus, salvageId });
+    return r ? NextResponse.json(r.body, { status: r.http }) : null;
+  };
 
   try {
     // CB4 / batch 252 A1+B: whether a 'processing' row is a dead run is decided by lib/runLifecycle.mjs isRunDead — the
@@ -3462,6 +3479,7 @@ export async function GET(request) {
     const _sha = process.env.VERCEL_GIT_COMMIT_SHA || 'n/a';
     const _settleDead = (row, promo, cause) => settleDeadRun({
       row, promo, salvageId, paymentIntentId, chargeAmount, cause,   // batch 267 1b: cause undefined → 'run-died'
+      claimRestore: _claimRestore,   // batch 270 2: a dead / photo-failed re-run of a delivered report is put back whole
       stripe: promo ? null : new Stripe(process.env.STRIPE_SECRET_KEY),
       // batch 260 2: the flip writes its vehicle_details patch (the settle lock, or a no-money marker) in the SAME update.
       // batch 269 2: `cols` — only rerun_count may ride the flip (a photo-failed re-run gives the free re-run back); the update
@@ -3645,6 +3663,10 @@ export async function GET(request) {
     // images_purged_at does. Return the honest 410 on that POSITIVE fact, BEFORE any image fetch, so
     // the customer never reaches fetchImagesFromStorage's partial-set throw for an expired assessment.
     if (session.images_purged_at) {
+      // batch 270 2: a re-run of a delivered report refused here (before any claim — the row is still as rerun-submit left it)
+      // gets its report back. Filter = the row's own status, assessment IS NULL.
+      const _restored = await _restoreRerun(session, 'photos-expired', session.status);
+      if (_restored) return _restored;
       return NextResponse.json(
         { error: 'The photos for this assessment have expired — they are kept for 24 hours. Please start a new assessment.', expired: true },
         { status: 410 }
@@ -3666,6 +3688,7 @@ export async function GET(request) {
         console.error(`[STRIPE SESSION WRITE FAILED] salvageId=${salvageId} error=${JSON.stringify(sessionWriteError)}`);
       }
     }
+    _runRow = session;   // batch 270 2: claimed ('processing') from here on
 
     const vd = session.vehicle_details || {};
     const market = session.market || 'GB';
@@ -3680,6 +3703,8 @@ export async function GET(request) {
       } else if (session.images?.length) {
         images = session.images; // legacy sessions stored base64 directly
       } else {
+        const _restored = await _restoreRerun(session, 'no-photos');   // batch 270 2
+        if (_restored) return _restored;
         return NextResponse.json({ error: 'No images found for this session' }, { status: 400 });
       }
     } catch (imgErr) {
@@ -3720,6 +3745,9 @@ export async function GET(request) {
       ({ assessment, enrichedVd } = await runAssessment({ images, vd, market, roiTier, facts: _facts }));
     } catch (pipelineErr) {
       if (!(pipelineErr instanceof AssessmentOverloadedError)) throw pipelineErr;
+      // batch 270 2: a re-run of a delivered report is put back whole — no refund (the report was delivered).
+      const _restored = await _restoreRerun(session, 'overloaded');
+      if (_restored) return _restored;
       // 529 overloaded — reset session status (as the generic catch would), refund, return 503.
       if (promoToken) {
         await supabase.from('salvage_sessions').update({ status: 'promo_redeemed' }).eq('id', salvageId).eq('status', 'processing');
@@ -3779,6 +3807,9 @@ export async function GET(request) {
       // idempotent helper the 529 abort uses (never refunds a charge twice) — and the buyer is told so (approved wording,
       // lib/salvageRefund.mjs). Promo / free report: nothing was charged → no refund; throw into the catch below exactly
       // as before (status reset to promo_redeemed, "Assessment failed").
+      // batch 270 2: a re-run of a delivered report is put back whole first — no refund (the report was delivered).
+      const _restored = await _restoreRerun(session, 'save-failed');
+      if (_restored) return _restored;
       const outcome = await settleFailedSave({
         promoToken, salvageId, paymentIntentId, chargeAmount,
         stripe: promoToken ? null : new Stripe(process.env.STRIPE_SECRET_KEY),
@@ -3792,6 +3823,13 @@ export async function GET(request) {
 
   } catch (err) {
     console.error('Salvage assess error:', err);
+    // batch 270 2: a re-run of a delivered report that threw after its claim is put back whole (no refund, none was made here).
+    if (_runRow) {
+      try {
+        const _restored = await _restoreRerun(_runRow, 'error');
+        if (_restored) return _restored;
+      } catch (restoreErr) { console.error(`[RERUN RESTORE] threw in the catch: ${restoreErr?.message || restoreErr}`); }
+    }
     if (promoToken) {
       // Promo: reset to promo_redeemed so the token remains usable for a retry.
       await supabase

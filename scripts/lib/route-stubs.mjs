@@ -48,6 +48,11 @@ class Query {
       return this.isSingle ? { data: hit, error: hit ? null : { message: 'no row' } } : { data: hit ? [hit] : [], error: null };
     }
     if (this.op === 'update') {
+      // batch 270: opt-in __routeStub.failUpdate(patch) → true makes THIS update fail (PostgREST-style error, nothing written)
+      if (typeof st.failUpdate === 'function' && st.failUpdate(this.patch)) {
+        st.writes.push({ table: this.table, op: 'update', patch: structuredClone(this.patch), filters: this.filters, matched: false, failed: true });
+        return { data: null, error: { message: 'route-stubs: update failed (failUpdate)' } };
+      }
       const hit = row && this.matches(row);
       st.writes.push({ table: this.table, op: 'update', patch: structuredClone(this.patch), filters: this.filters, matched: !!hit });
       if (hit) Object.assign(row, structuredClone(this.patch));
@@ -70,7 +75,9 @@ export function createClient() {
       download: async (path) => {
         const st = S(); st.storageCalls?.push(['download', bucket, path]);
         if (!st.storage) throw new Error('route-stubs: storage not stubbed');
-        return st.storage.has(path) ? { data: new Blob([new Uint8Array([0xff, 0xd8, 0xff])]), error: null } : { data: null, error: { message: 'Object not found' } };
+        // batch 270: opt-in __routeStub.storageBytes = Map(path → Buffer) serves real photo bytes (a cassette lot's images)
+        const bytes = st.storageBytes?.get(path) ?? new Uint8Array([0xff, 0xd8, 0xff]);
+        return st.storage.has(path) ? { data: new Blob([bytes]), error: null } : { data: null, error: { message: 'Object not found' } };
       },
       list: async (folder) => {
         const st = S(); st.storageCalls?.push(['list', bucket, folder]);

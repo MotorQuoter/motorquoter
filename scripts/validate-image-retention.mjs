@@ -124,7 +124,7 @@ console.log('\n6. Code-level guards');
   ok('no free_report_tokens delete CALL on the normal path (row survives)', !lib.includes("from('free_report_tokens')"));
 
   const assess = read('app/api/salvage/assess/route.js');
-  ok('assess returns the honest 410 on images_purged_at, before any fetch', /session\.images_purged_at\)[\s\S]{0,200}status: 410/.test(assess));
+  ok('assess returns the honest 410 on images_purged_at, before any fetch (batch 270: a re-run is restored first)', /session\.images_purged_at\)[\s\S]{0,700}status: 410/.test(assess));
   const idxStamp = assess.indexOf('session.images_purged_at');
   const idxFetch = assess.indexOf('fetchImagesFromStorage(supabase, session.image_paths)');
   ok('the 410 gate precedes the image fetch', idxStamp > 0 && idxFetch > 0 && idxStamp < idxFetch);

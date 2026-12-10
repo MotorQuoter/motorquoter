@@ -77,9 +77,9 @@ const get = (qs) => quiet(() => GET(new Request(`https://x.test/api/salvage/asse
 const paid = { payment_status: 'paid', metadata: { salvage_id: SID }, payment_intent: 'pi_269', amount_total: 899 };
 const settleWrite = (st) => st.writes.filter((w) => w.op === 'update' && w.patch?.status && w.patch.status !== 'processing').at(-1);
 
-test('2 paid re-run, photos fail after the claim → new words, re-run given back (1 → 0), prior_assessment untouched, no refund, never processing', async () => {
+test('2 [batch 270: a re-run with NO kept report — one with a kept report is restored whole, validate-batch270] paid re-run, photos fail after the claim → new words, re-run given back (1 → 0), prior_assessment untouched, no refund, never processing', async () => {
   netCalls.length = 0;
-  globalThis.__routeStub = stub({ row: rerunRow(), stripeSession: paid, refunds: [], storage: new Set() });
+  globalThis.__routeStub = stub({ row: rerunRow({ prior_assessment: null }), stripeSession: paid, refunds: [], storage: new Set() });
   const { out: res, logs } = await get(`salvage_id=${SID}&session_id=cs_test_269`);
   const st = globalThis.__routeStub;
   assert.equal(res.init?.status, 500);
@@ -87,7 +87,7 @@ test('2 paid re-run, photos fail after the claim → new words, re-run given bac
   assert.equal(res.body.error, "We couldn't load the photos for this re-run. Your original report is unchanged.");
   assert.equal(res.body.refundStatus, 'no_charge'); assert.notEqual(res.body.refunded, true);
   assert.equal(st.row.status, 'failed'); assert.equal(st.row.rerun_count, 0, 'the free re-run is kept');
-  assert.deepEqual(st.row.prior_assessment, ORIGINAL, 'the delivered report is untouched');
+  assert.equal(st.row.prior_assessment, null, 'nothing kept, nothing written');
   assert.equal(st.row.assessment, null);
   assert.deepEqual({ kind: st.row.vehicle_details._runDied?.kind, cause: st.row.vehicle_details._runDied?.cause }, { kind: 'rerun', cause: 'photos-failed' });
   const w = settleWrite(st);
@@ -99,20 +99,20 @@ test('2 paid re-run, photos fail after the claim → new words, re-run given bac
   assert.ok(logs.some((l) => l.includes('[RUN SETTLED] cause=photos-failed') && l.includes('rerun_count 1 → 0')));
 });
 
-test('2 promo-delivered re-run, photos fail → re-run words (not "free report has not been used"), promo_redeemed, count kept, NO Stripe call', async () => {
-  const row = rerunRow({ stripe_session_id: null, vehicle_details: { vrm: 'RR269', promoToken: 'tok-269' } });
+test('2 [no kept report] promo-delivered re-run, photos fail → re-run words (not "free report has not been used"), promo_redeemed, count kept, NO Stripe call', async () => {
+  const row = rerunRow({ prior_assessment: null, stripe_session_id: null, vehicle_details: { vrm: 'RR269', promoToken: 'tok-269' } });
   globalThis.__routeStub = stub({ row, storage: new Set() });
   const { out: res } = await get(`salvage_id=${SID}&promo_token=tok-269`);
   const st = globalThis.__routeStub;
   assert.equal(res.body.error, RERUN_PHOTOS_FAILED_MESSAGE);
   assert.equal(st.row.status, 'promo_redeemed'); assert.equal(st.row.rerun_count, 0);
-  assert.deepEqual(st.row.prior_assessment, ORIGINAL);
+  assert.equal(st.row.prior_assessment, null);
   assert.equal(st.stripeCalls.length, 0);
 });
 
-test('2 dead-run re-run (cause run-died) UNCHANGED: "Assessment timed out", failed, re-run stays used, no cause on the marker', async () => {
+test('2 [no kept report] dead-run re-run (cause run-died) UNCHANGED: "Assessment timed out", failed, re-run stays used, no cause on the marker', async () => {
   const old = new Date(Date.now() - 3600e3).toISOString();
-  const row = rerunRow({ status: 'processing', created_at: old, vehicle_details: { vrm: 'RR269', _runProgress: { startedAt: old, phase: 'opus' } } });
+  const row = rerunRow({ prior_assessment: null, status: 'processing', created_at: old, vehicle_details: { vrm: 'RR269', _runProgress: { startedAt: old, phase: 'opus' } } });
   globalThis.__routeStub = stub({ row, stripeSession: paid, refunds: [] });
   const { out: res } = await get(`salvage_id=${SID}&session_id=cs_test_269`);
   const st = globalThis.__routeStub;
@@ -120,12 +120,12 @@ test('2 dead-run re-run (cause run-died) UNCHANGED: "Assessment timed out", fail
   assert.equal(st.row.status, 'failed'); assert.equal(st.row.rerun_count, 1, 'dead-run re-run: count unchanged');
   assert.deepEqual(st.row.vehicle_details._runDied, { at: st.row.vehicle_details._runDied.at, phase: 'opus', kind: 'rerun' });
   assert.ok(!('rerun_count' in settleWrite(st).patch));
-  assert.deepEqual(st.row.prior_assessment, ORIGINAL);
+  assert.equal(st.row.prior_assessment, null);
 });
 
-test('2 dead-run promo-delivered re-run UNCHANGED: promo branch first (promo_redeemed + the free words), as before batch 269', async () => {
+test('2 [no kept report] dead-run promo-delivered re-run UNCHANGED: promo branch first (promo_redeemed + the free words), as before batch 269', async () => {
   const old = new Date(Date.now() - 3600e3).toISOString();
-  const row = rerunRow({ status: 'processing', stripe_session_id: null, created_at: old, vehicle_details: { vrm: 'RR269', promoToken: 'tok-269', _runProgress: { startedAt: old, phase: 'opus' } } });
+  const row = rerunRow({ prior_assessment: null, status: 'processing', stripe_session_id: null, created_at: old, vehicle_details: { vrm: 'RR269', promoToken: 'tok-269', _runProgress: { startedAt: old, phase: 'opus' } } });
   globalThis.__routeStub = stub({ row, storage: new Set() });
   const { out: res } = await get(`salvage_id=${SID}&promo_token=tok-269`);
   assert.equal(res.body.error, RUN_DIED_FREE_MESSAGE);
