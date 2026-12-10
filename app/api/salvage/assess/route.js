@@ -3460,8 +3460,8 @@ export async function GET(request) {
     // 1800 s for a row without a stamp. A dead run is settled once by settleDeadRun: paid → refunded (idempotent helper),
     // promo/free → reset to promo_redeemed so the same session runs again. Both guards below use it.
     const _sha = process.env.VERCEL_GIT_COMMIT_SHA || 'n/a';
-    const _settleDead = (row, promo) => settleDeadRun({
-      row, promo, salvageId, paymentIntentId, chargeAmount,
+    const _settleDead = (row, promo, cause) => settleDeadRun({
+      row, promo, salvageId, paymentIntentId, chargeAmount, cause,   // batch 267 1b: cause undefined → 'run-died'
       stripe: promo ? null : new Stripe(process.env.STRIPE_SECRET_KEY),
       // batch 260 2: the flip writes its vehicle_details patch (the settle lock, or a no-money marker) in the SAME update.
       claimDead: async (next, patch = {}) => {
@@ -3680,14 +3680,15 @@ export async function GET(request) {
         return NextResponse.json({ error: 'No images found for this session' }, { status: 400 });
       }
     } catch (imgErr) {
-      // Photos are retained for 24 hours (batch 39). A missing/partial set here means they were swept
-      // — fetchImagesFromStorage throws rather than assess a partial set. Reach the customer with an
-      // honest explanation, never a 500 and never a silent/partial assessment.
-      console.warn('[ASSESS] image fetch failed (expired/swept?):', imgErr.message);
-      return NextResponse.json(
-        { error: 'The photos for this assessment have expired — they are kept for 24 hours. Please start a new assessment.', expired: true },
-        { status: 410 }
-      );
+      // fetchImagesFromStorage throws rather than assess a partial set. batch 267 1b (Vincent, 10 Dec — BATCH 265 flag): this
+      // runs AFTER the 'processing' claim, so the old 410 "photos have expired … start a new assessment" left a paid row
+      // 'processing' with the charge kept until a later request found it dead. The run is settled HERE, at once, by the one
+      // settle owner (settleDeadRun, cause 'photos-failed'): paid → refunded (or the refund-failed words + the per-salvage ops
+      // alert), promo/free → reset to promo_redeemed with the free report restored. No model call has been made.
+      // An expired set never reaches here: images_purged_at answers 410 before the claim (above).
+      console.warn(`[ASSESS] image fetch failed after the claim — settling (photos-failed): ${imgErr.message}`);
+      const settled = await _settleDead(session, !!promoToken, 'photos-failed');
+      return NextResponse.json(settled.body, { status: settled.http });
     }
 
     // === Pure assessment pipeline (extracted for the replay harness — Cowork §7/§8). The route

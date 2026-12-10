@@ -5,6 +5,7 @@ import { PRICING, ROI_TIERS } from '@/config/pricing';
 import { normaliseLot } from '@/lib/normaliseLot';
 import { isSalePassed } from '@/lib/saleTiming.mjs';
 import { SALE_PASSED_REJECT_PAID } from '@/config/booking.mjs';
+import { checkUploadedPhotos, PHOTOS_NOT_UPLOADED_MESSAGE } from '@/lib/photoPaths.mjs';   // batch 267 1a
 
 function getSupabase() {
   return createClient(
@@ -82,6 +83,15 @@ export async function POST(request) {
     }
 
     const supabase = getSupabase();
+    // batch 267 1a: every photo must be an upload path and stored in lot-images BEFORE the row insert and the Stripe session — else the
+    // run would be claimed and stranded at the assess GET's photo fetch. lib/photoPaths.mjs is the one owner.
+    const _photos = await checkUploadedPhotos(supabase, imagePaths);
+    if (!_photos.ok) {
+      console.warn(`[CHECKOUT][PHOTOS] refused — badShape=${JSON.stringify(_photos.badShape)} missing=${JSON.stringify(_photos.missing)}`);
+      return NextResponse.json({ error: PHOTOS_NOT_UPLOADED_MESSAGE }, { status: 400 });
+    }
+    if (_photos.checkFailed) console.error(`[CHECKOUT][PHOTOS] storage check failed — run allowed: ${_photos.checkFailed}`);
+
     const { data: session, error: dbError } = await supabase
       .from('salvage_sessions')
       .insert({

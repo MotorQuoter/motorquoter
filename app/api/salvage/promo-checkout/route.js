@@ -6,6 +6,7 @@ import { isSalePassed } from '@/lib/saleTiming.mjs';
 import { SALE_PASSED_REJECT_PROMO, SALE_PASSED_REJECT_FREE } from '@/config/booking.mjs';
 import { FREE_REPORT_RUN_LIMIT_PER_DAY, FREE_REPORT_STRINGS } from '@/config/freeReport.mjs';
 import { sendFreeReportAlert } from '@/lib/freeReportAlert.mjs';
+import { checkUploadedPhotos, PHOTOS_NOT_UPLOADED_MESSAGE } from '@/lib/photoPaths.mjs';   // batch 267 1a
 
 function getSupabase() {
   return createClient(
@@ -55,6 +56,15 @@ export async function POST(request) {
     const _salePassed = isSalePassed(_saleDate);
 
     const supabase = getSupabase();
+    // batch 267 1a: every photo must be an upload path and stored in lot-images BEFORE the free-report token consume, the promo use and the row insert — else the
+    // run would be claimed and stranded at the assess GET's photo fetch. lib/photoPaths.mjs is the one owner.
+    const _photos = await checkUploadedPhotos(supabase, imagePaths);
+    if (!_photos.ok) {
+      console.warn(`[PROMO-CHECKOUT][PHOTOS] refused — badShape=${JSON.stringify(_photos.badShape)} missing=${JSON.stringify(_photos.missing)}`);
+      return NextResponse.json({ error: PHOTOS_NOT_UPLOADED_MESSAGE }, { status: 400 });
+    }
+    if (_photos.checkFailed) console.error(`[PROMO-CHECKOUT][PHOTOS] storage check failed — run allowed: ${_photos.checkFailed}`);
+
     let payment_kind;
     let freeRunsToday = 0, freeTokenRow = null; // batch 236 — for the used-report alert
 
