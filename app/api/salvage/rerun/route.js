@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { buildRerunSnapshot, withoutRerunFailed, RERUN_FAILED_MARKER } from '@/lib/rerunSnapshot.mjs';   // batch 270 1
+import { isPastPhotoWindow, PHOTO_WINDOW_NOTE } from '@/lib/photoWindow.mjs';   // batch 271 1
 
 export const maxDuration = 300;
 
@@ -28,7 +29,7 @@ export async function POST(request) {
 
   const { data, error } = await supabase
     .from('salvage_sessions')
-    .select('rerun_count, assessment, stripe_session_id, vehicle_details, image_paths, market, status, prior_assessment')   // batch 270 1: + the delivered state
+    .select('rerun_count, assessment, stripe_session_id, vehicle_details, image_paths, market, status, prior_assessment, created_at, images_purged_at')   // batch 270 1: + the delivered state; batch 271 1: + the photo window
     .eq('id', salvage_id)
     .single();
 
@@ -43,6 +44,14 @@ export async function POST(request) {
 
   const currentCount = data.rerun_count ?? 0;
   if (currentCount >= 1) return NextResponse.json({ error: 'Re-run limit reached' }, { status: 403 });
+
+  // batch 271 1 (Vincent, 10 Dec — BATCH 270 flag 2): no re-run once the photo window has passed (lib/photoWindow.mjs, the one
+  // owner: images_purged_at, or created_at + PHOTO_RETENTION_HOURS — the purge's own rule). Refused BEFORE any write: the
+  // re-run count, the snapshot and the status are untouched. The words are the page's retention note.
+  if (isPastPhotoWindow(data)) {
+    console.warn(`[RERUN] refused — photo window passed salvageId=${salvage_id} created_at=${data.created_at} images_purged_at=${data.images_purged_at ?? 'null'}`);
+    return NextResponse.json({ error: PHOTO_WINDOW_NOTE, expired: true }, { status: 410 });
+  }
 
   // Batch 103 §1 (Vincent): the free re-run must STOP destroying the paid report. Preserve the
   // assessment the buyer paid for into prior_assessment before blanking `assessment` for the

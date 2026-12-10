@@ -22,6 +22,7 @@ import { NOTES_HEADING, NOTES_SOURCE_LINE, NOTES_NOT_COSTED } from '@/lib/copart
 import { REPAIR_FIGURE_FOOTER } from '@/config/reportFooter.mjs';
 import { fmtCopartErv } from '@/lib/copartErv.mjs';
 import { RERUN_RESTORED_MESSAGE, RERUN_FAILED_MARKER } from '@/lib/rerunSnapshot.mjs';   // batch 270 3
+import { PHOTO_WINDOW_NOTE } from '@/lib/photoWindow.mjs';   // batch 271 1: the retention note, one owner
 import { nextPollAction, shouldPoll, POLL_INTERVAL_MS, MAX_POLLS } from '@/lib/assessPoll.mjs';   // batch 253 A2
 
 const LOADING_MESSAGES = [
@@ -135,6 +136,7 @@ export default function SalvageSuccessPage() {
   const [bregoData, setBregoData] = useState(null);
   const [rerunLimitReached, setRerunLimitReached] = useState(false);
   const [overloadedMessage, setOverloadedMessage] = useState('');
+  const [photosExpired, setPhotosExpired] = useState(false);   // batch 271 1: the photo window has passed → no Re-run button
   const [rerunNotice, setRerunNotice] = useState('');   // batch 270 3: a failed re-run gave the original report back
   const [refunded, setRefunded] = useState(false);   // batch 140 W4: a refunded charge is never offered a retry
   const [bodyTypeSelect, setBodyTypeSelect] = useState('');
@@ -212,6 +214,7 @@ export default function SalvageSuccessPage() {
       setVehicleDetails(data.vehicleDetails || {});
       setMarket(data.market || 'GB');
       setRerunCount(data.rerunCount ?? 0);
+      setPhotosExpired(data.photosExpired === true);   // batch 271 1: carried by every delivered reply
       setBregoData(data.bregoData || null);
       // batch 270 3: the restore reply (restored:true) and every later load of that report (assess GET / status poll — the
       // row carries vehicle_details._rerunFailed until a new re-run starts) show the note above the report.
@@ -326,6 +329,8 @@ export default function SalvageSuccessPage() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
+        // batch 271 1: past the photo window the re-run is refused (410) — the report stays on screen, the button goes.
+        if (res.status === 410) { setPhotosExpired(true); return; }
         if (res.status === 403) {
           setRerunLimitReached(true);
           setErrorMsg("You've used your free re-run for this assessment.");
@@ -1874,7 +1879,7 @@ export default function SalvageSuccessPage() {
               <button className="btn-new" onClick={() => router.push('/salvage')}>
                 + New Assessment
               </button>
-              {rerunCount !== null && rerunCount < 1 ? (
+              {rerunCount !== null && rerunCount < 1 && !photosExpired ? (
                 <button className="btn-rerun" onClick={handleRerun}>
                   ↺ Re-run Assessment (1 free re-run remaining)
                 </button>
@@ -1885,8 +1890,7 @@ export default function SalvageSuccessPage() {
                   the row survives as our record, but the customer is 410'd after 24h (assess gates on
                   images_purged_at), so nothing customer-facing outlives the window. */}
               <div className="rerun-note" style={{ fontSize: 12, color: 'var(--text-dim, #8a8a8a)', marginTop: 8, textAlign: 'center', lineHeight: 1.4 }}>
-                Your photos and this report are kept for <strong>24 hours</strong> — a re-run is free within that window.
-                After 24 hours the photos are cleared and a new assessment is a new purchase.
+                {PHOTO_WINDOW_NOTE /* batch 271 1: one owner (lib/photoWindow.mjs) — the re-run refusal answers with the same words */}
               </div>
             </div>
 

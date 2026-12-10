@@ -52,6 +52,7 @@ import { applyFogBumperRule, completenessFlagsFor, frontImpactIsOneCorner } from
 import { dropCategorySentences } from '@/lib/categoryProse.mjs';   // batch 247 B2(ii)
 import { categoryMarkerLine } from '@/lib/categoryMarker.mjs';     // batch 247 B2 ruling 2
 import { dropV5Sentences } from '@/lib/v5Prose.mjs';                // batch 247 B3 ruling 1
+import { isPastPhotoWindow } from '@/lib/photoWindow.mjs';   // batch 271 1: delivered replies say whether a re-run is still possible
 import { isRunDead, isSettling, settleDeadRun, runStartStamp, clearRunMarkers, isDeliveredRerun, restoreDeliveredReport } from '@/lib/runLifecycle.mjs';   // batch 252 A1/A3/B; batch 270 2
 import { newRunFacts, runWithFacts, markPhase, recordCall, summariseRunFacts, forBuyer } from '@/lib/runFacts.mjs';   // batch 252 A2
 // ── Body-class resolution ──────────────────────────────────────────────────────
@@ -3549,7 +3550,7 @@ export async function GET(request) {
       if (!claimed?.length) {
         const { data: current } = await supabase
           .from('salvage_sessions')
-          .select('status, assessment, vehicle_details, market, rerun_count, created_at, prior_assessment')
+          .select('status, assessment, vehicle_details, market, rerun_count, created_at, prior_assessment, images_purged_at')
           .eq('id', salvageId)
           .single();
         if (current?.assessment) {
@@ -3559,6 +3560,7 @@ export async function GET(request) {
             vehicleDetails: vd,
             market: current.market,
             rerunCount: current.rerun_count ?? 0,
+            photosExpired: isPastPhotoWindow(current),   // batch 271 1
             bregoData: vd.bregoValuation ?? null,
           });
         }
@@ -3577,7 +3579,7 @@ export async function GET(request) {
     // on the initial assess run and read back verbatim.
     const { data: check } = await supabase
       .from('salvage_sessions')
-      .select('status, vehicle_details, market, assessment, rerun_count, stripe_session_id, created_at, prior_assessment')
+      .select('status, vehicle_details, market, assessment, rerun_count, stripe_session_id, created_at, prior_assessment, images_purged_at')
       .eq('id', salvageId)
       .single();
 
@@ -3597,6 +3599,7 @@ export async function GET(request) {
         vehicleDetails: vd,
         market: check.market,
         rerunCount: check.rerun_count ?? 0,
+        photosExpired: isPastPhotoWindow(check),   // batch 271 1
         bregoData: vd.bregoValuation ?? null,
       });
     }
@@ -3819,7 +3822,7 @@ export async function GET(request) {
       return NextResponse.json({ error: outcome.message, refundStatus: outcome.refundStatus }, { status: 500 });
     }
 
-    return NextResponse.json({ assessment: forBuyer(assessment), vehicleDetails: enrichedVd, market, rerunCount: 0, bregoData: enrichedVd.bregoValuation ?? null });
+    return NextResponse.json({ assessment: forBuyer(assessment), vehicleDetails: enrichedVd, market, rerunCount: 0, photosExpired: isPastPhotoWindow(session), bregoData: enrichedVd.bregoValuation ?? null });
 
   } catch (err) {
     console.error('Salvage assess error:', err);

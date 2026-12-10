@@ -130,9 +130,9 @@ console.log('\n6. Code-level guards');
   ok('the 410 gate precedes the image fetch', idxStamp > 0 && idxFetch > 0 && idxStamp < idxFetch);
 
   ok('schema.sql defines images_purged_at + the ALTER', /images_purged_at\s+timestamptz/.test(read('supabase/schema.sql')) && read('supabase/schema.sql').includes('ADD COLUMN IF NOT EXISTS images_purged_at'));
-  ok('success page states the approved 24h wording', read('app/salvage/success/page.js').includes('kept for'));
+  ok('success page states the approved 24h wording (batch 271: rendered from lib/photoWindow.mjs PHOTO_WINDOW_NOTE)', read('app/salvage/success/page.js').includes('{PHOTO_WINDOW_NOTE') && read('lib/photoWindow.mjs').includes('kept for ${PHOTO_RETENTION_HOURS} hours'));
   const cron = read('app/api/cron/sweep-images/route.js');
-  ok('cron: CRON_SECRET auth, 24h, never 500, opsAlert', cron.includes('`Bearer ${secret}`') && cron.includes('olderThanHours: 24') && !cron.includes('status: 500'));
+  ok('cron: CRON_SECRET auth, 24h, never 500, opsAlert', cron.includes('`Bearer ${secret}`') && cron.includes('olderThanHours: PHOTO_RETENTION_HOURS') && read('lib/photoWindow.mjs').includes('export const PHOTO_RETENTION_HOURS = 24;') && !cron.includes('status: 500'));   // batch 271 1: one owner of the window
 }
 
 console.log(`\n── Result: ${pass} passed, ${fail} failed ──`);

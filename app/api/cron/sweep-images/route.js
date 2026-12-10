@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { sweepExpiredImages } from '@/lib/imageRetention.mjs';
+import { PHOTO_RETENTION_HOURS } from '@/lib/photoWindow.mjs';   // batch 271 1
 import { sendOpsAlert } from '@/lib/opsAlert';
 
 // Daily 24-hour image-retention sweep (batch 39). Frees the storage that pushed Supabase over quota.
@@ -20,7 +21,7 @@ export async function GET(request) {
   // busy day never times out and a re-run finds nothing.
   try {
     const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
-    const result = await sweepExpiredImages(supabase, { olderThanHours: 24 });
+    const result = await sweepExpiredImages(supabase, { olderThanHours: PHOTO_RETENTION_HOURS });
     console.log(`[SWEEP IMAGES] ${JSON.stringify(result)}`);
 
     // Silence is a defect (rule 10): alert on a failed query or any per-row error.

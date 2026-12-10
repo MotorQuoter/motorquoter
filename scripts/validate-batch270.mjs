@@ -233,7 +233,7 @@ test('3 page: a 200 restore reply goes to showReport (the report, not the error 
   assert.match(page, /if \(!res\.ok\) return failWith\(data, `Assessment failed \(\$\{res\.status\}\)`\);\s*try \{ showReport\(data\); \}/, 'a 200 reply is shown as a report');
   assert.match(page, /setRerunNotice\(data\.restored === true \|\| data\.vehicleDetails\?\.\[RERUN_FAILED_MARKER\] \? \(data\.notice \|\| RERUN_RESTORED_MESSAGE\) : ''\);/);
   assert.match(page, /\{status === 'success' && assessment && \(\s*<>\s*\{rerunNotice && \([\s\S]{0,400}\{rerunNotice\}[\s\S]{0,80}\)\}\s*<div className="result-header">/, 'note above the report header');
-  assert.match(page, /rerunCount !== null && rerunCount < 1 \? \(\s*<button className="btn-rerun" onClick=\{handleRerun\}>/, 'Re-run button at count 0');
+  assert.match(page, /rerunCount !== null && rerunCount < 1 && !photosExpired \? \(\s*<button className="btn-rerun" onClick=\{handleRerun\}>/, 'Re-run button at count 0 (batch 271 1: and inside the photo window)');
 });
 
 test('4 a new re-run after a restore clears the note (row and snapshot), and the restored row can re-run (count 0)', async () => {
