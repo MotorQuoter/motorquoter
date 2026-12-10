@@ -3464,8 +3464,11 @@ export async function GET(request) {
       row, promo, salvageId, paymentIntentId, chargeAmount, cause,   // batch 267 1b: cause undefined → 'run-died'
       stripe: promo ? null : new Stripe(process.env.STRIPE_SECRET_KEY),
       // batch 260 2: the flip writes its vehicle_details patch (the settle lock, or a no-money marker) in the SAME update.
-      claimDead: async (next, patch = {}) => {
-        const { data } = await supabase.from('salvage_sessions').update({ status: next, vehicle_details: { ...(row.vehicle_details || {}), ...patch } })
+      // batch 269 2: `cols` — only rerun_count may ride the flip (a photo-failed re-run gives the free re-run back); the update
+      // never names assessment / prior_assessment, so a delivered report cannot be touched by a settle.
+      claimDead: async (next, patch = {}, cols = {}) => {
+        const extra = Number.isInteger(cols?.rerun_count) ? { rerun_count: cols.rerun_count } : {};
+        const { data } = await supabase.from('salvage_sessions').update({ status: next, vehicle_details: { ...(row.vehicle_details || {}), ...patch }, ...extra })
           .eq('id', salvageId).eq('status', 'processing').is('assessment', null).select('id');
         return Array.isArray(data) && data.length > 0;
       },

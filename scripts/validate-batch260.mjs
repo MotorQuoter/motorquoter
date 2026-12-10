@@ -102,7 +102,7 @@ test('2d. a failed refund also releases the lock (the row may run again); an orp
 
 test('2e. route: the flip writes its patch in the same update; the mark is filtered on status failed + the lock token; the run path refuses a held lock before the batch 140 check', () => {
   const route = readFileSync('app/api/salvage/assess/route.js', 'utf8');
-  assert.ok(route.includes(".update({ status: next, vehicle_details: { ...(row.vehicle_details || {}), ...patch } })\n          .eq('id', salvageId).eq('status', 'processing').is('assessment', null).select('id');"));
+  assert.ok(route.includes(".update({ status: next, vehicle_details: { ...(row.vehicle_details || {}), ...patch }, ...extra })\n          .eq('id', salvageId).eq('status', 'processing').is('assessment', null).select('id');"));   // batch 269 2: + ...extra (rerun_count only)
   assert.ok(route.includes(".eq('id', salvageId).eq('status', 'failed').eq('vehicle_details->_settling->>token', String(token)).select('id');"));
   const g = route.indexOf('if (!check?.assessment && isSettling(check)) {');
   assert.ok(g > route.indexOf('if (isRunDead(check)) {') && g < route.indexOf('const refundCheck = await chargeRefunded('));
