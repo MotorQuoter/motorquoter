@@ -65,13 +65,14 @@ test('multiInstancePanel: exact panel id only (FRONT_WING#1/#2 are not FRONT_WIN
   assert.equal(multiInstancePanel(null, 'FRONT_WING'), false);
 });
 
-test('YN19LKJ checklist: the floored wing still seeds the generic line (the seeder does not read the reason) — item 16 unchanged by item 2', () => {
+test('YN19LKJ checklist (superseded by batch 269 3): the floored wing seeds ITS OWN words, not the generic line', () => {
   const c = CASES.YN19LKJ; const { flags, rows } = shape(c);
   reconcileFlagMoneyWording(flags, rows, c.pv);
   const quiet = console.log; console.log = () => {};
   try {
     const out = seedChecklistFromFlags('1. Ask for the bonnet open.', flags, {});
-    assert.match(out, /^2\. Show Front wing close-up — condition could not be confirmed from the listing photographs\.$/m);
+    assert.equal(out.split(/\n/)[1], `2. ${ATTRIB('Front wing')}`);
+    assert.doesNotMatch(out, /Show Front wing close-up/);
   } finally { console.log = quiet; }
 });
 
@@ -117,4 +118,51 @@ test('every generic branch honours the synonym (not-visible, gate, high, low, de
     const out = seed(text, [{ panelId: 'EV_BATTERY_ZONE', partName: 'EV battery zone', ...f }]);
     assert.doesNotMatch(out, /EV battery zone close-up/, JSON.stringify(f));
   }
+});
+
+// ── batch 269 3: a two-instance panel — the checklist carries BOTH lines ─────────────────────────────────────────────────
+// YN19LKJ: the floored second wing (flag order as stored: floored first, then the §4 note on the costed wing); DMZ4614 rear door.
+const S4_WING = 'Costed on the photographs. The front bumper is damaged on this side, so check the wing on inspection and strike the line if it is sound.';
+const seedAll = (text, flags) => { const q = console.log; console.log = () => {}; try { return seedChecklistFromFlags(text, flags, {}); } finally { console.log = q; } };
+
+test('YN19LKJ: floored wing seeds its own words AND the costed wing keeps its §4 line (not phrase-dropped)', () => {
+  const c = CASES.YN19LKJ; const { flags, rows } = shape(c);
+  flags.push({ panelId: 'FRONT_WING', partName: 'Front wing', weight: 'medium', reason: S4_WING, _bumperOffWhy: 'aperture', _bumperOffLimit: true });
+  reconcileFlagMoneyWording(flags, rows, c.pv);
+  assert.equal(flags[0]._flooredOtherInstance, true); assert.equal(flags[1]._flooredOtherInstance, undefined);
+  const out = seedAll(FOCUS_ITEMS, flags);
+  const added = out.split('\n').slice(4);
+  assert.deepEqual(added, [`5. ${ATTRIB('Front wing')}`, `6. ${S4_WING}`]);
+});
+
+test('YN19LKJ: order does not matter — §4 first, then the floored line', () => {
+  const c = CASES.YN19LKJ; const { flags, rows } = shape(c);
+  flags.unshift({ panelId: 'FRONT_WING', partName: 'Front wing', weight: 'medium', reason: S4_WING, _bumperOffLimit: true });
+  reconcileFlagMoneyWording(flags, rows, c.pv);
+  const added = seedAll(FOCUS_ITEMS, flags).split('\n').slice(4);
+  assert.deepEqual(added, [`5. ${S4_WING}`, `6. ${ATTRIB('Front wing')}`]);
+});
+
+test('DMZ4614: the floored second rear door seeds its own words', () => {
+  const c = CASES.DMZ4614; const { flags, rows } = shape(c);
+  reconcileFlagMoneyWording(flags, rows, c.pv);
+  const added = seedAll('1. Attempt engine start.', flags).split('\n').slice(1);
+  assert.deepEqual(added, [`2. ${ATTRIB('Rear door')}`]);
+});
+
+test('the model already names the panel → the name match still applies to the model text (only same-pass seeded lines are ignored)', () => {
+  const c = CASES.YN19LKJ; const { flags, rows } = shape(c);
+  flags.push({ panelId: 'FRONT_WING', partName: 'Front wing', weight: 'medium', reason: S4_WING, _bumperOffLimit: true });
+  reconcileFlagMoneyWording(flags, rows, c.pv);
+  const out = seedAll('1. Show the front wing above the arch.', flags);
+  assert.equal(out, '1. Show the front wing above the arch.', 'both dropped by the existing phrase-match on the MODEL line');
+});
+
+test('single-instance panel unchanged: EA17HDN floored quarter (reworded as costed) still seeds the generic line, then a second same-panel flag is phrase-dropped', () => {
+  const c = CASES.EA17HDN; const { flags, rows } = shape(c);
+  flags.push({ panelId: 'REAR_QUARTER', partName: 'Rear quarter panel', weight: 'medium', reason: 'Costed on the photographs. The rear bumper is damaged on this side, so check the quarter on inspection and strike the line if it is sound.', _bumperOffLimit: true });
+  reconcileFlagMoneyWording(flags, rows, c.pv);
+  assert.equal(flags[0]._flooredOtherInstance, undefined);
+  const added = seedAll('1. Attempt engine start.', flags).split('\n').slice(1);
+  assert.deepEqual(added, ['2. Show Rear quarter panel close-up — condition could not be confirmed from the listing photographs.']);
 });
